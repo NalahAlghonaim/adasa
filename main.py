@@ -51,11 +51,31 @@ def check_calculations():
 
 symbols = ["SPY", "GLD"]
 
+period_options = {
+    "1": "3mo",
+    "2": "6mo",
+    "3": "1y",
+    "4": "5y",
+}
+
+print("\nChoose a period:")
+print("1. Three months")
+print("2. Six months")
+print("3. One year")
+print("4. Five years")
+
+choice = input("Enter 1–4 [default: 3]: ").strip()
+
+while choice and choice not in period_options:
+    choice = input("Please enter 1, 2, 3 or 4: ").strip()
+
+period = period_options.get(choice, "1y")
+
 price_series = {}
 
 for symbol in symbols:
     try:
-        closing_prices = load_prices(symbol)
+        closing_prices = load_prices(symbol, period=period)
         metrics = calculate_metrics(closing_prices)
         price_series[symbol] = closing_prices
     except ValueError as error:
@@ -95,19 +115,53 @@ if len(aligned_prices) >= 3:
 
     growth = aligned_prices / aligned_prices.iloc[0] * 100
 
-    fig, ax = plt.subplots(figsize=(10, 5))
+    drawdowns = aligned_prices / aligned_prices.cummax() - 1
+
+    fig, (growth_ax, drawdown_ax) = plt.subplots(
+        2, 1,
+        figsize=(10, 8),
+        sharex=True,
+    )
 
     for symbol in symbols:
-        ax.plot(growth.index, growth[symbol], label=symbol)
+        growth_ax.plot(
+            growth.index, growth[symbol],
+            label=f"{symbol}: ${growth[symbol].iloc[-1]:.2f}",
+        )
+        drawdown_ax.plot(
+            drawdowns.index,
+            drawdowns[symbol] * 100,
+            label=f"{symbol}: worst {comparison_metrics[symbol]['max_drawdown']:.2%}",
+        )
 
-    ax.axhline(100, color="grey", linestyle="--", linewidth=1)
-    ax.set_title("Growth of $100 — adjusted price comparison")
-    ax.set_xlabel("Date")
-    ax.set_ylabel("Value ($)")
-    ax.legend()
-    ax.grid(alpha=0.2)
+    growth_ax.axhline(100, color="grey", linestyle="--", linewidth=1)
+    growth_ax.set_title("Growth of $100")
+    growth_ax.set_ylabel("Value ($)")
+    growth_ax.legend()
+    growth_ax.grid(alpha=0.2)
 
-    fig.tight_layout()
+    drawdown_ax.axhline(0, color="grey", linestyle="--", linewidth=1)
+    drawdown_ax.set_title("Decline from previous peak")
+    drawdown_ax.set_xlabel("Date")
+    drawdown_ax.set_ylabel("Drawdown (%)")
+    drawdown_ax.legend()
+    drawdown_ax.grid(alpha=0.2)
+
+    start_date = aligned_prices.index[0].date()
+    end_date = aligned_prices.index[-1].date()
+    period_labels = {"3mo": "Three months", "6mo": "Six months",
+                     "1y": "One year", "5y": "Five years"}
+
+    fig.suptitle(
+        f"{' and '.join(symbols)} — {period_labels.get(period, period)}\n"
+        f"{start_date} to {end_date} · {len(aligned_prices)} shared trading dates"
+    )
+    fig.text(
+        0.5, 0.015,
+        "Yahoo Finance · Adjusted daily closes · Before taxes and trading costs",
+        ha="center", fontsize=9,
+    )
+    fig.tight_layout(rect=(0, 0.04, 1, 0.93))
     plt.show()
 else:
     print("\nNot enough shared trading dates to compare investments.")
