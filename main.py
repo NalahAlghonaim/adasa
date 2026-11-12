@@ -1,3 +1,5 @@
+from math import isfinite
+
 import yfinance as yf
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -49,6 +51,9 @@ def calculate_metrics(closing_prices):
     if len(closing_prices) < 3:
         raise ValueError("At least three closing prices are needed.")
 
+    if not closing_prices.map(isfinite).all() or (closing_prices <= 0).any():
+        raise ValueError("Closing prices must be finite and greater than zero.")
+
     daily_returns = closing_prices.pct_change(fill_method=None).dropna()
 
     period_return = closing_prices.iloc[-1] / closing_prices.iloc[0] - 1
@@ -81,6 +86,24 @@ def load_prices(symbol, period="1y"):
 
     return closing_prices
 
+def load_comparison(symbols, period):
+    data = pd.DataFrame({
+        symbol: load_prices(symbol, period=period) for symbol in symbols
+    }).dropna()
+    if len(data) < 3:
+        raise ValueError("Not enough shared trading dates.")
+    return data
+
+
+def style_button(button, theme, active):
+    button.color = theme["border"] if active else theme["panel"]
+    button.hovercolor = theme["border"]
+    button.ax.set_facecolor(button.color)
+    button.label.set_color(theme["text"])
+    for spine in button.ax.spines.values():
+        spine.set_color(theme["border"])
+
+
 def check_calculations():
     example_prices = pd.Series([100.0, 120.0, 90.0])
     metrics = calculate_metrics(example_prices)
@@ -90,63 +113,26 @@ def check_calculations():
 
     print("Calculation checks passed.")
 
-symbols = ["SPY", "GLD"]
+def main():
+    symbols = ["SPY", "GLD"]
 
-period = "1y"
-mode = "light"
-theme = CHART_THEMES[mode]
+    period = "1y"
+    mode = "light"
+    theme = CHART_THEMES[mode]
 
-price_series = {}
-
-for symbol in symbols:
     try:
-        closing_prices = load_prices(symbol, period=period)
-        metrics = calculate_metrics(closing_prices)
-        price_series[symbol] = closing_prices
-    except ValueError as error:
-        print(f"Unable to analyse {symbol}: {error}")
-        continue
-    else:
-        print(f"\n{symbol}")
-        print(f"Period: {closing_prices.index[0].date()} to "
-              f"{closing_prices.index[-1].date()}")
-        print(f"Return: {metrics['period_return']:.2%}")
-        print(f"Annualised volatility: {metrics['annualised_volatility']:.2%}")
-        print(f"Maximum drawdown: {metrics['max_drawdown']:.2%}")
-
-if len(price_series) == len(symbols):
-    aligned_prices = pd.DataFrame(price_series).dropna()
-else:
-    aligned_prices = pd.DataFrame()
-    print("\nComparison skipped because some investments could not be loaded.")
-
-
-if len(aligned_prices) >= 3:
-
-    comparison_metrics = {}
-
-    for symbol in symbols:
-        comparison_metrics[symbol] = calculate_metrics(
-            aligned_prices[symbol]
-        )
-
-    summary = pd.DataFrame(comparison_metrics).T
-
-    print("\nComparison on shared trading dates:")
-    print(summary.to_string(float_format=lambda value: f"{value:.2%}"))
-    print("\nPrices on shared trading dates:")
-    print(aligned_prices.head())
-    print(f"\nShared trading dates: {len(aligned_prices)}")
-
-    growth = aligned_prices / aligned_prices.iloc[0] * 100
-
-    drawdowns = aligned_prices / aligned_prices.cummax() - 1
+        aligned_prices = load_comparison(symbols, period)
+    except Exception as error:
+        print(f"Unable to load comparison: {error}")
+        return
 
     fig, (growth_ax, drawdown_ax) = plt.subplots(
         2, 1,
-        figsize=(10, 8),
+        figsize=(14, 8),
         sharex=True,
     )
+
+    summary_ax = fig.add_axes((0.74, 0.30, 0.24, 0.47))
 
     period_cache = {period: aligned_prices}
     buttons = {}
@@ -182,51 +168,68 @@ if len(aligned_prices) >= 3:
                 label=f"{symbol}: worst {comparison_metrics[symbol]['max_drawdown']:.2%}",
                 color=color, linestyle=line_style,
             )
-    
+
         growth_ax.axhline(100, color=theme["reference"], linestyle=":", linewidth=1)
         growth_ax.set_title("Growth of $100")
         growth_ax.set_ylabel("Value ($)")
         growth_ax.legend()
         growth_ax.grid(alpha=0.2)
-    
+
         drawdown_ax.axhline(0, color=theme["reference"], linestyle=":", linewidth=1)
         drawdown_ax.set_title("Decline from previous peak")
         drawdown_ax.set_xlabel("Date")
         drawdown_ax.set_ylabel("Drawdown (%)")
         drawdown_ax.legend()
         drawdown_ax.grid(alpha=0.2)
-    
+
         start_date = aligned_prices.index[0].date()
         end_date = aligned_prices.index[-1].date()
         period_labels = {"3mo": "Three months", "6mo": "Six months",
                          "1y": "One year", "5y": "Five years"}
-    
+
         fig.suptitle(
             f"{' and '.join(symbols)} — {period_labels.get(period, period)}\n"
             f"{start_date} to {end_date} · {len(aligned_prices)} shared trading dates"
         )
         style_chart(fig, (growth_ax, drawdown_ax), mode)
-        fig.subplots_adjust(left=0.09, right=0.98, bottom=0.17, top=0.82, hspace=0.30)
-
+        fig.subplots_adjust(
+            left=0.07, right=0.68, bottom=0.17, top=0.84, hspace=0.30,
+        )
         for value, button in buttons.items():
-            active = value == period
-            button.color = theme["border"] if active else theme["panel"]
-            button.hovercolor = theme["border"]
-            button.ax.set_facecolor(button.color)
-            button.label.set_color(theme["text"])
-            for spine in button.ax.spines.values():
-                spine.set_color(theme["border"])
+            style_button(button, theme, value == period)
         for value, button in mode_buttons.items():
-            button.color = theme["border"] if value == mode else theme["panel"]
-            button.hovercolor = theme["border"]
-            button.ax.set_facecolor(button.color)
-            button.label.set_color(theme["text"])
-            for spine in button.ax.spines.values():
-                spine.set_color(theme["border"])
+            style_button(button, theme, value == mode)
+        summary_ax.clear()
+        summary_ax.set_axis_off()
+        summary_ax.set_title(
+            "Period summary",
+            loc="left",
+            color=theme["text"],
+            fontsize=12,
+        )
+
+        for index, symbol in enumerate(symbols):
+            metrics = comparison_metrics[symbol]
+            y = 0.88 - index * 0.45
+
+            summary_ax.text(
+                0, y, symbol,
+                color=theme["lines"][index % len(theme["lines"])],
+                fontsize=12, fontweight="bold",
+            )
+            summary_ax.text(
+                0, y - 0.08,
+                f"Return: {metrics['period_return']:.2%}\n"
+                f"Annualised volatility: {metrics['annualised_volatility']:.2%}\n"
+                f"Max drawdown: {metrics['max_drawdown']:.2%}",
+                color=theme["text"],
+                fontsize=10, linespacing=1.8,
+                va="top",
+            )
         fig.canvas.draw_idle()
 
     def change_mode(value):
-        global mode, theme
+        nonlocal mode, theme
         mode = value
         theme = CHART_THEMES[mode]
         draw_period(period_cache[selected_period[0]], selected_period[0])
@@ -239,12 +242,7 @@ if len(aligned_prices) >= 3:
         fig.canvas.flush_events()
         try:
             if period not in period_cache:
-                data = pd.DataFrame({
-                    symbol: load_prices(symbol, period=period)
-                    for symbol in symbols
-                }).dropna()
-                if len(data) < 3:
-                    raise ValueError("Not enough shared trading dates.")
+                data = load_comparison(symbols, period)
                 period_cache[period] = data
             draw_period(period_cache[period], period)
         except Exception as error:
@@ -267,17 +265,23 @@ if len(aligned_prices) >= 3:
         button.label.set_color(theme["text"])
         for spine in button_ax.spines.values():
             spine.set_color(theme["border"])
-        button.on_clicked(lambda event, value=value: change_period(value))
+        button.on_clicked(
+            lambda event, selected=value: change_period(selected)
+        )
         buttons[value] = button
 
     for index, value in enumerate(("light", "dark")):
         button_ax = fig.add_axes((0.73 + index * 0.13, 0.052, 0.12, 0.035))
         button = Button(button_ax, value.title(), color=theme["panel"],
                         hovercolor=theme["border"])
-        button.on_clicked(lambda event, value=value: change_mode(value))
+        button.on_clicked(
+            lambda event, selected=value: change_mode(selected)
+        )
         mode_buttons[value] = button
 
     draw_period(aligned_prices, period)
     plt.show()
-else:
-    print("\nNot enough shared trading dates to compare investments.")
+
+
+if __name__ == "__main__":
+    main()
