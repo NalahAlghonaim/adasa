@@ -49,39 +49,49 @@ def check_calculations():
 
     print("Calculation checks passed.")
 
-symbol = "SPY"
+symbols = ["SPY", "GLD"]
 
-prices = yf.Ticker(symbol).history(
-    period="1y",
-    interval="1d",
-    auto_adjust=True,
-)
+price_series = {}
 
-if prices.empty:
-    print("No prices returned. Check your connection and try again.")
-else:
+for symbol in symbols:
+    try:
+        closing_prices = load_prices(symbol)
+        metrics = calculate_metrics(closing_prices)
+        price_series[symbol] = closing_prices
+    except ValueError as error:
+        print(f"Unable to analyse {symbol}: {error}")
+        continue
+    else:
+        print(f"\n{symbol}")
+        print(f"Period: {closing_prices.index[0].date()} to "
+              f"{closing_prices.index[-1].date()}")
+        print(f"Return: {metrics['period_return']:.2%}")
+        print(f"Annualised volatility: {metrics['annualised_volatility']:.2%}")
+        print(f"Maximum drawdown: {metrics['max_drawdown']:.2%}")
 
-    check_calculations()
 
+if len(price_series) == len(symbols):
+    aligned_prices = pd.DataFrame(price_series).dropna()
 
-    closing_prices = prices["Close"].dropna()
+    print("\nPrices on shared trading dates:")
+    print(aligned_prices.head())
+    print(f"\nShared trading dates: {len(aligned_prices)}")
 
-    metrics = calculate_metrics(closing_prices)
-    print(f"\nFirst adjusted close: ${closing_prices.iloc[0]:.2f}")
-    print(f"Last adjusted close:  ${closing_prices.iloc[-1]:.2f}")
-    print(f"Return over period:   {metrics['period_return']:.2%}")
-    print(f"Annualised volatility: {metrics['annualised_volatility']:.2%}")
-    print(f"Maximum drawdown: {metrics['max_drawdown']:.2%}")
-
+    growth = aligned_prices / aligned_prices.iloc[0] * 100
 
     fig, ax = plt.subplots(figsize=(10, 5))
 
-    ax.plot(prices.index, prices["Close"], color="#405449")
-    ax.set_title(f"{symbol} — one year of adjusted closing prices")
+    for symbol in symbols:
+        ax.plot(growth.index, growth[symbol], label=symbol)
+
+    ax.axhline(100, color="grey", linestyle="--", linewidth=1)
+    ax.set_title("Growth of $100 — adjusted price comparison")
     ax.set_xlabel("Date")
-    ax.set_ylabel("Adjusted price (USD)")
+    ax.set_ylabel("Value ($)")
+    ax.legend()
     ax.grid(alpha=0.2)
 
     fig.tight_layout()
     plt.show()
-
+else:
+    print("\nComparison skipped because some investments could not be loaded.")
