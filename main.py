@@ -69,10 +69,26 @@ for symbol in symbols:
         print(f"Annualised volatility: {metrics['annualised_volatility']:.2%}")
         print(f"Maximum drawdown: {metrics['max_drawdown']:.2%}")
 
-
 if len(price_series) == len(symbols):
     aligned_prices = pd.DataFrame(price_series).dropna()
+else:
+    aligned_prices = pd.DataFrame()
+    print("\nComparison skipped because some investments could not be loaded.")
 
+
+if len(aligned_prices) >= 3:
+
+    comparison_metrics = {}
+
+    for symbol in symbols:
+        comparison_metrics[symbol] = calculate_metrics(
+            aligned_prices[symbol]
+        )
+
+    summary = pd.DataFrame(comparison_metrics).T
+
+    print("\nComparison on shared trading dates:")
+    print(summary.to_string(float_format=lambda value: f"{value:.2%}"))
     print("\nPrices on shared trading dates:")
     print(aligned_prices.head())
     print(f"\nShared trading dates: {len(aligned_prices)}")
@@ -94,4 +110,4 @@ if len(price_series) == len(symbols):
     fig.tight_layout()
     plt.show()
 else:
-    print("\nComparison skipped because some investments could not be loaded.")
+    print("\nNot enough shared trading dates to compare investments.")
