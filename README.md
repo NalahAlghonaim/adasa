@@ -8,10 +8,10 @@ Development figures are kept in `images/` and committed with the related code ch
 
 First price chart (saved during the earlier single-investment step, added here):
 
-![SPY adjusted closing prices](images/01-spy-adjusted-prices.png)
+![SPY adjusted closing prices](images/01_spy_adjusted_prices.png)
 
 Comparison of SPY and GLD from a $100 starting value:
 
-![SPY and GLD growth comparison](images/02-spy-gld-growth-comparison.png)
+![SPY and GLD growth comparison](images/02_spy_gld_growth_comparison.png)
 
 These charts illustrate historical adjusted-price performance before taxes and trading costs; they are not forecasts.
