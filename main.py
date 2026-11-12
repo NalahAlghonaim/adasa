@@ -1,5 +1,6 @@
 import yfinance as yf
 import matplotlib.pyplot as plt
+import pandas as pd
 
 def calculate_metrics(closing_prices):
     closing_prices = closing_prices.dropna()
@@ -22,6 +23,32 @@ def calculate_metrics(closing_prices):
         "max_drawdown": max_drawdown,
     }
 
+def load_prices(symbol, period="1y"):
+    prices = yf.Ticker(symbol).history(
+        period=period,
+        interval="1d",
+        auto_adjust=True,
+    )
+
+    if prices.empty:
+        raise ValueError(f"No price data returned for {symbol}.")
+
+    closing_prices = prices["Close"].dropna()
+
+    if len(closing_prices) < 3:
+        raise ValueError(f"Not enough valid closing prices for {symbol}.")
+
+    return closing_prices
+
+def check_calculations():
+    example_prices = pd.Series([100.0, 120.0, 90.0])
+    metrics = calculate_metrics(example_prices)
+
+    assert abs(metrics["period_return"] - (-0.10)) < 1e-10
+    assert abs(metrics["max_drawdown"] - (-0.25)) < 1e-10
+
+    print("Calculation checks passed.")
+
 symbol = "SPY"
 
 prices = yf.Ticker(symbol).history(
@@ -33,6 +60,10 @@ prices = yf.Ticker(symbol).history(
 if prices.empty:
     print("No prices returned. Check your connection and try again.")
 else:
+
+    check_calculations()
+
+
     closing_prices = prices["Close"].dropna()
 
     metrics = calculate_metrics(closing_prices)
