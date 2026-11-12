@@ -1,6 +1,27 @@
 import yfinance as yf
 import matplotlib.pyplot as plt
 
+def calculate_metrics(closing_prices):
+    closing_prices = closing_prices.dropna()
+
+    if len(closing_prices) < 3:
+        raise ValueError("At least three closing prices are needed.")
+
+    daily_returns = closing_prices.pct_change(fill_method=None).dropna()
+
+    period_return = closing_prices.iloc[-1] / closing_prices.iloc[0] - 1
+    annualised_volatility = daily_returns.std() * (252 ** 0.5)
+
+    running_peak = closing_prices.cummax()
+    drawdowns = closing_prices / running_peak - 1
+    max_drawdown = drawdowns.min()
+
+    return {
+        "period_return": period_return,
+        "annualised_volatility": annualised_volatility,
+        "max_drawdown": max_drawdown,
+    }
+
 symbol = "SPY"
 
 prices = yf.Ticker(symbol).history(
@@ -12,35 +33,15 @@ prices = yf.Ticker(symbol).history(
 if prices.empty:
     print("No prices returned. Check your connection and try again.")
 else:
-    print(prices[["Close"]].head())
-    print(f"\nLoaded {len(prices)} daily prices for {symbol}.")
-
     closing_prices = prices["Close"].dropna()
 
-    first_price = closing_prices.iloc[0]
-    last_price = closing_prices.iloc[-1]
+    metrics = calculate_metrics(closing_prices)
+    print(f"\nFirst adjusted close: ${closing_prices.iloc[0]:.2f}")
+    print(f"Last adjusted close:  ${closing_prices.iloc[-1]:.2f}")
+    print(f"Return over period:   {metrics['period_return']:.2%}")
+    print(f"Annualised volatility: {metrics['annualised_volatility']:.2%}")
+    print(f"Maximum drawdown: {metrics['max_drawdown']:.2%}")
 
-    period_return = (last_price / first_price - 1) * 100
-
-    print(f"\nFirst adjusted close: ${first_price:.2f}")
-    print(f"Last adjusted close:  ${last_price:.2f}")
-    print(f"Return over period:   {period_return:.2f}%")
-
-    daily_returns = closing_prices.pct_change(fill_method=None).dropna()
-
-    print("\nFirst five daily returns (%):")
-    print((daily_returns.head() * 100).round(2))
-
-    daily_volatility = daily_returns.std()
-    annualised_volatility = daily_volatility * (252 ** 0.5)
-
-    print(f"\nAnnualised volatility: {annualised_volatility:.2%}")
-
-    running_peak = closing_prices.cummax()
-    drawdowns = closing_prices / running_peak - 1
-    max_drawdown = drawdowns.min()
-
-    print(f"Maximum drawdown: {max_drawdown:.2%}")
 
     fig, ax = plt.subplots(figsize=(10, 5))
 
@@ -52,3 +53,4 @@ else:
 
     fig.tight_layout()
     plt.show()
+
