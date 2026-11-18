@@ -3,7 +3,21 @@ from math import isfinite
 import yfinance as yf
 import matplotlib.pyplot as plt
 import pandas as pd
-from matplotlib.widgets import Button, TextBox
+from matplotlib.widgets import Button, TextBox, RadioButtons
+
+INVESTMENTS = {
+    "SPY": "SPDR S&P 500 ETF",
+    "QQQ": "Invesco QQQ",
+    "VTI": "Vanguard Total Stock Market ETF",
+    "BND": "Vanguard Total Bond Market ETF",
+    "GLD": "SPDR Gold Shares",
+    "AAPL": "Apple", "MSFT": "Microsoft", "NVDA": "NVIDIA",
+    "AMZN": "Amazon", "GOOGL": "Alphabet", "META": "Meta",
+    "TSLA": "Tesla", "AVGO": "Broadcom", "AMD": "AMD",
+    "NFLX": "Netflix", "COST": "Costco", "JPM": "JPMorgan Chase",
+    "V": "Visa", "MA": "Mastercard", "WMT": "Walmart",
+}
+
 
 CHART_THEMES = {
     "light": {
@@ -135,7 +149,19 @@ def main():
 
     summary_ax = fig.add_axes((0.74, 0.30, 0.24, 0.47))
 
-    period_cache = {period: aligned_prices}
+    period_cache = {(tuple(symbols), period): aligned_prices}
+    selector_fig, selector_axes = plt.subplots(1, 2, figsize=(12, 8))
+    selector_fig.canvas.manager.set_window_title("Adasa investment selection")
+    selector_fig.suptitle("Choose two different investments")
+    labels = [f"{ticker}  {name}" for ticker, name in INVESTMENTS.items()]
+    selectors = [
+        RadioButtons(ax, labels, active=list(INVESTMENTS).index(symbol))
+        for ax, symbol in zip(selector_axes, symbols)
+    ]
+    for index, ax in enumerate(selector_axes):
+        ax.set_title(f"Investment {index + 1}")
+    selector_fig.subplots_adjust(left=0.04, right=0.97, top=0.90, bottom=0.04, wspace=0.1)
+
     buttons = {}
     mode_buttons = {}
     selected_period = [period]
@@ -231,6 +257,51 @@ def main():
                 fontsize=10, linespacing=1.8,
                 va="top",
             )
+        selector_fig.set_facecolor(theme["background"])
+        selector_fig._suptitle.set_color(theme["text"])
+        for selector in selectors:
+            selector.ax.set_facecolor(theme["panel"])
+            selector.ax.title.set_color(theme["text"])
+            selector.set_radio_props({"facecolor": theme["lines"][0]})
+            for label in selector.labels:
+                label.set_color(theme["text"])
+            for spine in selector.ax.spines.values():
+                spine.set_color(theme["border"])
+        selector_fig.canvas.draw_idle()
+        fig.canvas.draw_idle()
+
+    def change_investment(index, label):
+        candidate = label.split()[0]
+        previous = symbols[index]
+        if candidate == previous:
+            return
+        if candidate == symbols[1 - index]:
+            status.set_text("Choose two different investments.")
+        else:
+            status.set_text("Loading prices...")
+            fig.canvas.draw_idle()
+            fig.canvas.flush_events()
+            proposed = symbols.copy()
+            proposed[index] = candidate
+            key = (tuple(proposed), selected_period[0])
+            try:
+                if key not in period_cache:
+                    data = load_comparison(proposed, selected_period[0])
+                    for symbol in proposed:
+                        calculate_metrics(data[symbol])
+                    period_cache[key] = data
+            except Exception as error:
+                status.set_text("Could not load selection. Previous chart kept.")
+                print(f"Unable to update selection: {error}")
+            else:
+                symbols[:] = proposed
+                status.set_text("")
+                draw_period(period_cache[key], selected_period[0])
+                return
+        selector = selectors[index]
+        selector.eventson = False
+        selector.set_active(list(INVESTMENTS).index(previous))
+        selector.eventson = True
         fig.canvas.draw_idle()
 
     def apply_amount(event=None):
@@ -239,7 +310,7 @@ def main():
             amount = float(amount_box.text.strip())
             if not isfinite(amount) or amount <= 0:
                 raise ValueError
-            data = period_cache[selected_period[0]]
+            data = period_cache[(tuple(symbols), selected_period[0])]
             scaled = data / data.iloc[0] * amount
             if not scaled.map(isfinite).all().all():
                 raise ValueError
@@ -255,7 +326,7 @@ def main():
         nonlocal mode, theme
         mode = value
         theme = CHART_THEMES[mode]
-        draw_period(period_cache[selected_period[0]], selected_period[0])
+        draw_period(period_cache[(tuple(symbols), selected_period[0])], selected_period[0])
 
     def change_period(period):
         if period == selected_period[0]:
@@ -264,10 +335,10 @@ def main():
         fig.canvas.draw_idle()
         fig.canvas.flush_events()
         try:
-            if period not in period_cache:
+            if (tuple(symbols), period) not in period_cache:
                 data = load_comparison(symbols, period)
-                period_cache[period] = data
-            draw_period(period_cache[period], period)
+                period_cache[(tuple(symbols), period)] = data
+            draw_period(period_cache[(tuple(symbols), period)], period)
         except Exception as error:
             status.set_text("Could not load this period. Previous chart kept.")
             print(f"Unable to update chart: {error}")
@@ -308,6 +379,11 @@ def main():
     apply_button = Button(apply_ax, "Apply")
     apply_button.on_clicked(apply_amount)
     amount_box.on_submit(apply_amount)
+
+    for index, selector in enumerate(selectors):
+        selector.on_clicked(
+            lambda label, index=index: change_investment(index, label)
+        )
 
     draw_period(aligned_prices, period)
     plt.show()
