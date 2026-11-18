@@ -3,7 +3,7 @@ from math import isfinite
 import yfinance as yf
 import matplotlib.pyplot as plt
 import pandas as pd
-from matplotlib.widgets import Button
+from matplotlib.widgets import Button, TextBox
 
 CHART_THEMES = {
     "light": {
@@ -116,6 +116,7 @@ def check_calculations():
 def main():
     symbols = ["SPY", "GLD"]
 
+    starting_amount = 100.0
     period = "1y"
     mode = "light"
     theme = CHART_THEMES[mode]
@@ -139,18 +140,13 @@ def main():
     mode_buttons = {}
     selected_period = [period]
     status = fig.text(0.5, 0.025, "", ha="center", fontsize=9)
-    fig.text(
-        0.5, 0.008,
-        "Yahoo Finance · Adjusted daily closes · Before taxes and trading costs",
-        ha="center", fontsize=8,
-    )
 
     def draw_period(data, period):
         aligned_prices = data
         comparison_metrics = {
             symbol: calculate_metrics(data[symbol]) for symbol in symbols
         }
-        growth = data / data.iloc[0] * 100
+        growth = data / data.iloc[0] * starting_amount
         drawdowns = data / data.cummax() - 1
         growth_ax.clear()
         drawdown_ax.clear()
@@ -159,7 +155,7 @@ def main():
             line_style = "-" if index % 2 == 0 else "--"
             growth_ax.plot(
                 growth.index, growth[symbol],
-                label=f"{symbol}: ${growth[symbol].iloc[-1]:.2f}",
+                label=f"{symbol}: £{growth[symbol].iloc[-1]:.2f}",
                 color=color, linestyle=line_style,
             )
             drawdown_ax.plot(
@@ -169,9 +165,9 @@ def main():
                 color=color, linestyle=line_style,
             )
 
-        growth_ax.axhline(100, color=theme["reference"], linestyle=":", linewidth=1)
-        growth_ax.set_title("Growth of $100")
-        growth_ax.set_ylabel("Value ($)")
+        growth_ax.axhline(starting_amount, color=theme["reference"], linestyle=":", linewidth=1)
+        growth_ax.set_title(f"Growth of £{starting_amount:,.2f} in each investment")
+        growth_ax.set_ylabel("Value (£)")
         growth_ax.legend()
         growth_ax.grid(alpha=0.2)
 
@@ -199,6 +195,15 @@ def main():
             style_button(button, theme, value == period)
         for value, button in mode_buttons.items():
             style_button(button, theme, value == mode)
+        style_button(apply_button, theme, False)
+        amount_box.color = theme["panel"]
+        amount_box.hovercolor = theme["border"]
+        amount_box.ax.set_facecolor(theme["panel"])
+        amount_box.text_disp.set_color(theme["text"])
+        amount_box.label.set_color(theme["text"])
+        amount_box.cursor.set_color(theme["text"])
+        for spine in amount_box.ax.spines.values():
+            spine.set_color(theme["border"])
         summary_ax.clear()
         summary_ax.set_axis_off()
         summary_ax.set_title(
@@ -227,6 +232,24 @@ def main():
                 va="top",
             )
         fig.canvas.draw_idle()
+
+    def apply_amount(event=None):
+        nonlocal starting_amount
+        try:
+            amount = float(amount_box.text.strip())
+            if not isfinite(amount) or amount <= 0:
+                raise ValueError
+            data = period_cache[selected_period[0]]
+            scaled = data / data.iloc[0] * amount
+            if not scaled.map(isfinite).all().all():
+                raise ValueError
+        except (ValueError, OverflowError):
+            status.set_text("Enter a valid initial investment amount.")
+            fig.canvas.draw_idle()
+            return
+        starting_amount = amount
+        status.set_text("")
+        draw_period(data, selected_period[0])
 
     def change_mode(value):
         nonlocal mode, theme
@@ -278,6 +301,13 @@ def main():
             lambda event, selected=value: change_mode(selected)
         )
         mode_buttons[value] = button
+
+    amount_ax = fig.add_axes((0.79, 0.20, 0.11, 0.04))
+    amount_box = TextBox(amount_ax, "Start (£) ", initial="100")
+    apply_ax = fig.add_axes((0.91, 0.20, 0.07, 0.04))
+    apply_button = Button(apply_ax, "Apply")
+    apply_button.on_clicked(apply_amount)
+    amount_box.on_submit(apply_amount)
 
     draw_period(aligned_prices, period)
     plt.show()
