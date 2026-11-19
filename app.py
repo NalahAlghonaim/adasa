@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 import streamlit as st
 
 from analysis import INVESTMENTS, calculate_metrics, load_comparison
-from main import CHART_THEMES, style_chart
+from chart_style import CHART_THEMES, style_chart
 
 
 @st.cache_data(ttl=900, max_entries=40, show_spinner=False)
@@ -64,10 +64,23 @@ def main():
             metrics = {symbol: calculate_metrics(data[symbol]) for symbol in symbols}
             growth = data / data.iloc[0] * amount
             if not growth.map(isfinite).all().all():
-                raise ValueError("Amount is too large to display.")
+                st.error("Enter a smaller initial investment amount.")
+                return
+            st.session_state["last_comparison"] = (symbols, period, data)
     except Exception:
-        st.error("Could not load this comparison. Try another investment or period.")
-        return
+        previous = st.session_state.get("last_comparison")
+        if previous is None:
+            st.error("Could not load this comparison. Try another investment or period.")
+            return
+        symbols, period, data = previous
+        first, second = symbols
+        metrics = {symbol: calculate_metrics(data[symbol]) for symbol in symbols}
+        growth = data / data.iloc[0] * amount
+        if not growth.map(isfinite).all().all():
+            st.error("Enter a smaller initial investment amount.")
+            return
+        st.warning(f"Could not load your selection. Showing the previous comparison: "
+                   f"{first} and {second}, {period}.")
     st.subheader(f"{first} and {second}")
     st.caption(f"{data.index[0].date()} to {data.index[-1].date()} · "
                f"{len(data)} shared trading dates")
@@ -116,7 +129,7 @@ def main():
                 st.markdown(f"**£{growth[symbol].iloc[-1]:,.2f}** ending value")
                 st.markdown(
                     f"Return **{result['period_return']:.2%}**\n\n"
-                    f"Volatility **{result['annualised_volatility']:.2%}**\n\n"
+                    f"Annualised volatility **{result['annualised_volatility']:.2%}**\n\n"
                     f"Max drawdown **{result['max_drawdown']:.2%}**"
                 )
 
