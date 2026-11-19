@@ -48,7 +48,11 @@ def main():
         first = st.selectbox("Investment 1", options, format_func=name)
         second = st.selectbox("Investment 2", options, index=4, format_func=name)
         period = st.radio("Period", ["3mo", "6mo", "1y", "5y"], index=2,
-                          horizontal=True)
+                          horizontal=True,
+                          format_func=lambda value: {
+                              "3mo": "3 months", "6mo": "6 months",
+                              "1y": "1 year", "5y": "5 years",
+                          }[value])
         amount = st.number_input("Starting amount (£)", min_value=0.01,
                                  value=100.0, step=100.0, format="%.2f")
     if first == second:

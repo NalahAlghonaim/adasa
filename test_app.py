@@ -60,6 +60,31 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(len(app.error), 1)
         self.assertNotIn("last_comparison", app.session_state)
 
+    def test_small_amount(self):
+        app = self.app.run()
+        app.number_input[0].set_value(0.01).run()
+        self.assertFalse(app.exception)
+        self.assertFalse(app.error)
+
+    def test_returning_to_cached_period(self):
+        app = self.app.run()
+        app.radio[1].set_value("5y").run()
+        calls = self.mock_load.call_count
+        app.radio[1].set_value("1y").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(self.mock_load.call_count, calls)
+
+    def test_empty_data_has_no_chart(self):
+        app = AppTest.from_string(
+            'import app\nimport pandas as pd\n'
+            'original = app.get_prices\n'
+            'try:\n    app.get_prices = lambda *args: pd.DataFrame()\n    app.main()\n'
+            'finally:\n    app.get_prices = original', default_timeout=30
+        ).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.error), 1)
+        self.assertNotIn("last_comparison", app.session_state)
+
 
 if __name__ == "__main__":
     unittest.main()
