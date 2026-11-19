@@ -65,3 +65,18 @@ def load_comparison(symbols, period):
     if len(data) < 3:
         raise ValueError("Not enough shared trading dates.")
     return data
+
+
+def prepare_comparison(data, amount):
+    if not isfinite(amount) or amount <= 0:
+        raise ValueError("Enter a valid initial investment amount.")
+    if data.empty or len(data) < 3:
+        raise ValueError("Not enough shared trading dates.")
+    if data.isna().any().any():
+        raise ValueError("Comparison prices must share the same dates.")
+    metrics = {symbol: calculate_metrics(data[symbol]) for symbol in data.columns}
+    growth = data / data.iloc[0] * amount
+    if not growth.map(isfinite).all().all():
+        raise ValueError("Enter a smaller initial investment amount.")
+    drawdowns = data / data.cummax() - 1
+    return metrics, growth, drawdowns
