@@ -90,7 +90,12 @@ def main():
         fig = build_comparison_chart(growth, drawdowns, amount, mode)
         st.plotly_chart(
             fig, width="stretch", theme=None,
-            config={"displaylogo": False, "responsive": True},
+            config={
+                "displaylogo": False, "responsive": True,
+                "scrollZoom": False, "doubleClick": "reset",
+                "modeBarButtonsToRemove": ["select2d", "lasso2d"],
+                "toImageButtonOptions": {"filename": "adasa_comparison", "scale": 2},
+            },
             key="comparison_chart",
         )
     with summary:

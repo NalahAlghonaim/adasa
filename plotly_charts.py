@@ -17,10 +17,12 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light"):
         fig.add_trace(go.Scatter(
             x=growth.index, y=growth[symbol], name=symbol,
             mode="lines", line=line, legendgroup=symbol,
+            hovertemplate="£%{y:,.2f}<extra>%{fullData.name}</extra>",
         ), row=1, col=1)
         fig.add_trace(go.Scatter(
             x=drawdowns.index, y=drawdowns[symbol], name=symbol,
             mode="lines", line=line, legendgroup=symbol, showlegend=False,
+            hovertemplate="%{y:.2%}<extra>%{fullData.name}</extra>",
         ), row=2, col=1)
 
     fig.add_hline(y=amount, line_color=theme["reference"],
@@ -30,14 +32,26 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light"):
     fig.update_yaxes(title_text="Value (£)", tickprefix="£", row=1, col=1)
     fig.update_yaxes(title_text="Drawdown", tickformat=".1%", row=2, col=1)
     fig.update_xaxes(title_text="Date", row=2, col=1)
-    fig.update_xaxes(gridcolor=theme["grid"], linecolor=theme["border"])
+    fig.update_xaxes(
+        gridcolor=theme["grid"], linecolor=theme["border"],
+        hoverformat="%d %b %Y", showspikes=True, spikemode="across",
+        spikesnap="cursor", spikecolor=theme["reference"], spikethickness=1,
+    )
     fig.update_yaxes(gridcolor=theme["grid"], linecolor=theme["border"],
                      zeroline=False)
     fig.update_layout(
         template="none", height=620, autosize=True,
+        hovermode="x unified", hoversubplots="axis", dragmode="zoom",
+        hoverlabel=dict(bgcolor=theme["panel"], bordercolor=theme["border"],
+                        font=dict(color=theme["text"])),
+        uirevision=str((tuple(growth.columns), str(growth.index[0]),
+                        str(growth.index[-1]), len(growth), amount)),
         paper_bgcolor=theme["background"], plot_bgcolor=theme["background"],
         font=dict(color=theme["text"], size=13),
         margin=dict(l=65, r=20, t=80, b=45),
-        legend=dict(orientation="h", y=1.12, x=0),
+        legend=dict(orientation="h", y=1.12, x=0,
+                    groupclick="togglegroup", bgcolor=theme["background"]),
+        modebar=dict(bgcolor=theme["background"], color=theme["reference"],
+                     activecolor=theme["text"]),
     )
     return fig
