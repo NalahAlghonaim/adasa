@@ -12,8 +12,12 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light"):
                         "Decline from previous peak"),
     )
     for index, symbol in enumerate(growth.columns):
-        line = dict(color=theme["lines"][index % len(theme["lines"])],
-                    dash="solid" if index % 2 == 0 else "dash", width=2)
+        portfolio = symbol == "Portfolio"
+        line = dict(
+            color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
+            dash="dot" if portfolio else ("solid" if index % 2 == 0 else "dash"),
+            width=3 if portfolio else 2,
+        )
         fig.add_trace(go.Scatter(
             x=growth.index, y=growth[symbol], name=symbol,
             mode="lines", line=line, legendgroup=symbol,
@@ -53,5 +57,27 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light"):
                     groupclick="togglegroup", bgcolor=theme["background"]),
         modebar=dict(bgcolor=theme["background"], color=theme["reference"],
                      activecolor=theme["text"]),
+    )
+    return fig
+
+
+def build_return_distribution(returns, mode="light"):
+    theme = CHART_THEMES[mode]
+    fig = go.Figure()
+    for index, symbol in enumerate(returns.columns):
+        color = theme["text"] if symbol == "Portfolio" else theme["lines"][index % 2]
+        fig.add_trace(go.Histogram(
+            x=returns[symbol], name=symbol, histnorm="percent", nbinsx=30,
+            bingroup="returns", opacity=0.55, marker_color=color,
+            hovertemplate="Daily return: %{x:.2%}<br>Days: %{y:.1f}%<extra>%{fullData.name}</extra>",
+        ))
+    fig.update_layout(
+        template="none", barmode="overlay", height=330,
+        paper_bgcolor=theme["background"], plot_bgcolor=theme["background"],
+        font=dict(color=theme["text"]),
+        margin=dict(l=60, r=20, t=30, b=45),
+        legend=dict(orientation="h", y=1.15),
+        xaxis=dict(title="Daily return", tickformat=".1%", gridcolor=theme["grid"]),
+        yaxis=dict(title="Share of trading days", ticksuffix="%", gridcolor=theme["grid"]),
     )
     return fig
