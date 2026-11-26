@@ -3,10 +3,16 @@ from math import isfinite
 
 import pandas as pd
 import streamlit as st
+from market_data import DATA_PROVIDER
 
-from analysis import INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison
+from analysis import contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison
 from chart_style import CHART_THEMES
-from plotly_charts import build_comparison_chart, build_return_distribution
+from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution
+
+
+@st.cache_data(ttl=3600, max_entries=100, show_spinner=False)
+def search_investments(query):
+    return DATA_PROVIDER.search(query)
 
 
 @st.cache_data(ttl=900, max_entries=40, show_spinner=False)
@@ -50,10 +56,28 @@ def main():
     st.caption("Historical investment comparison")
     with st.sidebar:
         st.header("Comparison")
-        options = list(INVESTMENTS)
-        name = lambda symbol: f"{symbol} · {INVESTMENTS[symbol]}"
-        first = st.selectbox("Investment 1", options, format_func=name)
-        second = st.selectbox("Investment 2", options, index=4, format_func=name)
+        names = st.session_state.setdefault("investment_names", dict(INVESTMENTS))
+        query = st.text_input("Find an investment", placeholder="Company, fund or ticker")
+        if query.strip():
+            try:
+                matches = search_investments(query.strip())
+                names.update(matches)
+                if not matches:
+                    st.caption("No matches. You can enter a Yahoo Finance ticker below.")
+            except Exception:
+                matches = {}
+                st.caption("Search is unavailable. You can still enter a ticker below.")
+        else:
+            matches = {}
+        options = list(names)
+        name = lambda symbol: f"{symbol} · {names[symbol]}" if symbol in names else symbol
+        first = st.selectbox("Investment 1", options, index=options.index("SPY"),
+                             format_func=name, accept_new_options=True, key="first_investment")
+        second = st.selectbox("Investment 2", options, index=options.index("GLD"),
+                              format_func=name, accept_new_options=True, key="second_investment")
+        first, second = first.strip().upper(), second.strip().upper()
+        for symbol in (first, second):
+            names.setdefault(symbol, symbol)
         period = st.radio("Period", ["3mo", "6mo", "1y", "5y", "custom"], index=2,
                           horizontal=True,
                           format_func=lambda value: {
@@ -153,7 +177,7 @@ def main():
             result = metrics[symbol]
             with st.container(border=True):
                 st.markdown(f"### {symbol}")
-                st.caption("Combined investments" if symbol == "Portfolio" else INVESTMENTS[symbol])
+                st.caption("Combined investments" if symbol == "Portfolio" else names.get(symbol, symbol))
                 st.markdown(f"**£{growth[symbol].iloc[-1]:,.2f}** ending value")
                 st.markdown(
                     f"Return **{result['period_return']:.2%}**\n\n"
@@ -163,6 +187,36 @@ def main():
 
                 if annual_returns[symbol] is not None:
                     st.markdown(f"Annualised return **{annual_returns[symbol]:.2%}**")
+    with st.expander("Monthly contributions"):
+        monthly = st.number_input("Monthly amount (£)", min_value=0.0,
+                                  value=0.0, step=50.0, format="%.2f")
+        st.caption("Added at the close of the first shared trading date of each following month. "
+                   "Each investment receives the full amount; the portfolio splits it by your weights.")
+        try:
+            contributed_values, invested, deposits = contribution_history(
+                data, amount, monthly, weights if include_portfolio else None)
+        except ValueError as error:
+            st.info(str(error))
+        else:
+            st.plotly_chart(build_contribution_chart(contributed_values, invested, mode),
+                            theme=None, width="stretch", config={"displaylogo": False})
+            contribution_summary = pd.DataFrame({
+                "Money invested (£)": invested.iloc[-1],
+                "Ending value (£)": contributed_values.iloc[-1],
+                "Investment gain (£)": contributed_values.iloc[-1] - invested.iloc[-1],
+            })
+            st.dataframe(contribution_summary.style.format("£{:,.2f}"), width="stretch")
+            contribution_export = contributed_values.copy()
+            contribution_export["money_invested_gbp"] = invested
+            contribution_export["deposit_gbp"] = deposits
+            contribution_export["source"] = data.attrs["source"]
+            contribution_export["currency_basis"] = "Asset returns without currency conversion"
+            contribution_export["portfolio_weights"] = str(weights) if include_portfolio else ""
+            st.download_button("Contribution history CSV",
+                contribution_export.rename_axis("date").to_csv().encode("utf-8"),
+                "adasa_monthly_contributions.csv", mime="text/csv", on_click="ignore")
+            st.caption("The return and risk figures above exclude monthly contributions. "
+                       "Pound values exclude exchange rate changes, taxes and trading costs.")
     returns, daily_details, correlation = analyse_daily_returns(growth)
     with st.expander("Daily returns"):
         daily_rows = []
@@ -201,7 +255,7 @@ def main():
             start_date=str(data.index[0].date()), end_date=str(data.index[-1].date()),
             starting_amount_gbp=amount, illustrated_end_value_gbp=growth[symbol].iloc[-1],
             currency_basis="Asset returns without currency conversion",
-            source="Yahoo Finance adjusted closes",
+            source=data.attrs["source"],
             annualised_return=annual_returns[symbol],
             return_basis="Adjusted returns; no taxes or trading costs",
             portfolio_weights="; ".join(f"{key}: {value:.0%}" for key, value in weights.items())
@@ -217,7 +271,7 @@ def main():
             "drawdown": drawdowns[symbol],
             "starting_amount_gbp": amount,
             "currency_basis": "Asset returns without currency conversion",
-            "source": "Yahoo Finance adjusted closes",
+            "source": data.attrs["source"],
             "portfolio_weights": "; ".join(f"{key}: {value:.0%}" for key, value in weights.items())
             if symbol == "Portfolio" else "",
         })

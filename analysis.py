@@ -1,8 +1,7 @@
-from datetime import timedelta
 from math import isclose, isfinite
 
 import pandas as pd
-import yfinance as yf
+from market_data import DATA_PROVIDER
 
 
 INVESTMENTS = {
@@ -42,37 +41,21 @@ def calculate_metrics(closing_prices):
         "max_drawdown": max_drawdown,
     }
 
-def load_prices(symbol, period="1y", start=None, end=None):
-    options = {"interval": "1d", "auto_adjust": True}
-    if start is not None or end is not None:
-        if start is None or end is None or start >= end:
-            raise ValueError("Choose an end date after the start date.")
-        options.update(start=start, end=end + timedelta(days=1))
-    else:
-        options["period"] = period
-    prices = yf.Ticker(symbol).history(**options)
+def load_prices(symbol, period="1y", start=None, end=None, provider=DATA_PROVIDER):
+    return provider.load_prices(symbol, period=period, start=start, end=end)
 
-    if prices.empty:
-        raise ValueError(f"No price data returned for {symbol}.")
-
-    closing_prices = prices["Close"].dropna()
-
-    if len(closing_prices) < 3:
-        raise ValueError(f"Not enough valid closing prices for {symbol}.")
-
-    return closing_prices
-
-def load_comparison(symbols, period="1y", start=None, end=None):
+def load_comparison(symbols, period="1y", start=None, end=None, provider=DATA_PROVIDER):
     if len(symbols) < 2 or len(set(symbols)) != len(symbols):
         raise ValueError("Choose different investments.")
     options = {"period": period}
     if start is not None or end is not None:
         options.update(start=start, end=end)
     data = pd.DataFrame({
-        symbol: load_prices(symbol, **options) for symbol in symbols
+        symbol: load_prices(symbol, provider=provider, **options) for symbol in symbols
     }).dropna().sort_index()
     if len(data) < 3:
         raise ValueError("Not enough shared trading dates.")
+    data.attrs["source"] = provider.source
     return data
 
 
@@ -145,3 +128,24 @@ def portfolio_allocation(data, weights, amount):
         "Starting value (£)": starting,
         "Ending value (£)": ending,
     })
+
+
+def contribution_history(data, amount, monthly, weights=None):
+    prepare_comparison(data, amount)
+    if not isfinite(monthly) or monthly < 0:
+        raise ValueError("Enter a monthly amount of zero or more.")
+    if weights is not None:
+        calculate_portfolio(data, weights, amount)
+    months = data.index.to_period("M")
+    deposits = pd.Series(0.0, index=data.index)
+    deposits.iloc[0] = amount
+    deposits.iloc[1:] = [monthly if months[i] != months[i - 1] else 0.0
+                         for i in range(1, len(data))]
+    units = data.rdiv(deposits, axis=0).cumsum()
+    values = units * data
+    if weights is not None:
+        values["Portfolio"] = values.mul(pd.Series(weights)).sum(axis=1)
+    if not values.map(isfinite).all().all():
+        raise ValueError("Enter smaller investment amounts.")
+    invested = deposits.cumsum().rename("Money invested")
+    return values, invested, deposits

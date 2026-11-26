@@ -81,3 +81,30 @@ def build_return_distribution(returns, mode="light"):
         yaxis=dict(title="Share of trading days", ticksuffix="%", gridcolor=theme["grid"]),
     )
     return fig
+
+
+def build_contribution_chart(values, invested, mode="light"):
+    theme = CHART_THEMES[mode]
+    fig = go.Figure()
+    for index, symbol in enumerate(values.columns):
+        portfolio = symbol == "Portfolio"
+        fig.add_trace(go.Scatter(
+            x=values.index, y=values[symbol], name=symbol, mode="lines",
+            line=dict(color=theme["text"] if portfolio else theme["lines"][index % 2],
+                      dash="dot" if portfolio else ("solid" if index % 2 == 0 else "dash")),
+            hovertemplate="£%{y:,.2f}<extra>%{fullData.name}</extra>",
+        ))
+    fig.add_trace(go.Scatter(
+        x=invested.index, y=invested, name="Money invested", mode="lines",
+        line=dict(color=theme["reference"], dash="dashdot", shape="hv"),
+        hovertemplate="£%{y:,.2f}<extra>Money invested</extra>",
+    ))
+    fig.update_layout(
+        template="none", height=420, hovermode="x unified",
+        paper_bgcolor=theme["background"], plot_bgcolor=theme["background"],
+        font=dict(color=theme["text"]), margin=dict(l=60, r=20, t=50, b=45),
+        legend=dict(orientation="h", y=1.15),
+        xaxis=dict(title="Date", gridcolor=theme["grid"]),
+        yaxis=dict(title="Value (£)", tickprefix="£", gridcolor=theme["grid"]),
+    )
+    return fig
