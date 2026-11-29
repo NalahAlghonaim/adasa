@@ -27,11 +27,15 @@ class YahooFinanceProvider:
             options["period"] = period
         prices = yf.Ticker(symbol).history(**options)
 
-        if prices.empty:
+        if prices.empty or "Close" not in prices:
             raise ValueError(f"No price data returned for {symbol}.")
 
         closing_prices = prices["Close"].dropna()
         closing_prices.index = closing_prices.index.tz_localize(None).normalize()
+
+        closing_prices = closing_prices.sort_index()
+        if not closing_prices.index.is_unique:
+            raise ValueError(f"Duplicate price dates returned for {symbol}.")
 
         if len(closing_prices) < 3:
             raise ValueError(f"Not enough valid closing prices for {symbol}.")

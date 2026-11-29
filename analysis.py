@@ -50,9 +50,11 @@ def load_comparison(symbols, period="1y", start=None, end=None, provider=DATA_PR
     options = {"period": period}
     if start is not None or end is not None:
         options.update(start=start, end=end)
-    data = pd.DataFrame({
-        symbol: load_prices(symbol, provider=provider, **options) for symbol in symbols
-    }).dropna().sort_index()
+    series = {symbol: load_prices(symbol, provider=provider, **options) for symbol in symbols}
+    combined = pd.DataFrame(series).sort_index()
+    data = combined.dropna()
+    data.attrs["available_dates"] = {symbol: len(prices) for symbol, prices in series.items()}
+    data.attrs["excluded_dates"] = len(combined) - len(data)
     if len(data) < 3:
         raise ValueError("Not enough shared trading dates.")
     data.attrs["source"] = provider.source
@@ -64,6 +66,10 @@ def prepare_comparison(data, amount):
         raise ValueError("Enter a valid initial investment amount.")
     if data.empty or len(data) < 3:
         raise ValueError("Not enough shared trading dates.")
+    if not isinstance(data.index, pd.DatetimeIndex):
+        raise ValueError("Prices need trading dates.")
+    if data.index.hasnans or not data.index.is_unique or not data.index.is_monotonic_increasing:
+        raise ValueError("Prices must have unique dates in date order.")
     if data.isna().any().any():
         raise ValueError("Comparison prices must share the same dates.")
     metrics = {symbol: calculate_metrics(data[symbol]) for symbol in data.columns}
@@ -148,4 +154,32 @@ def contribution_history(data, amount, monthly, weights=None):
     if not values.map(isfinite).all().all():
         raise ValueError("Enter smaller investment amounts.")
     invested = deposits.cumsum().rename("Money invested")
+    if not invested.map(isfinite).all():
+        raise ValueError("Enter smaller investment amounts.")
     return values, invested, deposits
+
+
+def monthly_returns(values):
+    calculate_metrics(values)
+    if not values.index.is_monotonic_increasing or not values.index.is_unique:
+        raise ValueError("Prices must have unique dates in date order.")
+    closes = values.resample("ME").last().dropna()
+    result = closes.pct_change(fill_method=None)
+    result.iloc[0] = closes.iloc[0] / values.iloc[0] - 1
+    return result
+
+
+def contribution_export_frame(values, invested, deposits, data, amount, monthly, weights=None):
+    frame = values.rename(columns=lambda symbol: f"{symbol}_value_gbp").copy()
+    frame["money_invested_gbp"] = invested
+    frame["deposit_gbp"] = deposits
+    for symbol in values:
+        frame[f"{symbol}_gain_gbp"] = values[symbol] - invested
+    frame["starting_amount_gbp"] = amount
+    frame["monthly_amount_gbp"] = monthly
+    frame["source"] = data.attrs.get("source", "")
+    frame["currency_basis"] = "Asset returns without currency conversion"
+    frame["deposit_timing"] = "Close of first shared trading date in each following month"
+    frame["portfolio_weights"] = "; ".join(
+        f"{symbol}: {weight:.0%}" for symbol, weight in (weights or {}).items())
+    return frame.rename_axis("date")

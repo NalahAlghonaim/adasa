@@ -1,0 +1,193 @@
+from html import escape
+
+import pandas as pd
+import streamlit as st
+
+from analysis import monthly_returns
+from chart_style import CHART_THEMES
+from plotly_charts import build_monthly_chart
+
+
+METRIC_HELP = {
+    "Return": "Price change over the selected dates, excluding monthly deposits.",
+    "Volatility": "How much daily returns varied, scaled to a year using 252 trading days.",
+    "Max drawdown": "Biggest fall from an earlier closing high during this period.",
+    "Annualised return": "Equivalent yearly growth rate. Shown for periods of at least a year.",
+}
+
+
+def apply_theme(mode):
+    theme = CHART_THEMES[mode]
+    st.markdown(f"""<style>
+    .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {{
+        background: {theme['background']}; color: {theme['text']};
+        color-scheme: {'dark' if mode == 'dark' else 'light'};
+    }}
+    [data-testid="stSidebar"] {{
+        background: {theme['panel']}; border-right: 1px solid {theme['border']};
+    }}
+    .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label,
+    .stApp [data-testid="stCaptionContainer"],
+    .stApp [data-testid="stMarkdownContainer"] {{color: {theme['text']};}}
+    .stApp [data-baseweb="select"] > div, .stApp input,
+    .stApp [data-testid="stNumberInputContainer"],
+    .stApp [data-testid="stNumberInputContainer"] button,
+    .stApp [data-testid="stDateInput"] > div {{
+        background: {theme['panel']}; color: {theme['text']};
+        border-color: {theme['border']};
+    }}
+    .stApp input::placeholder {{color: {theme['reference']}; opacity: 1;}}
+    [data-baseweb="popover"] ul, [data-baseweb="popover"] li {{
+        background: {theme['panel']}; color: {theme['text']};
+    }}
+    .stApp button {{color: {theme['text']};}}
+    [data-testid="stBaseButton-secondary"],
+    [data-testid="stDownloadButton"] button {{
+        background: {theme['panel']}; border-color: {theme['border']};
+    }}
+    [data-testid="stBaseButton-secondary"]:hover,
+    [data-testid="stDownloadButton"] button:hover {{
+        border-color: {theme['lines'][0]}; background: {theme['background']};
+    }}
+    [data-baseweb="tab-list"] {{gap: 1rem; border-color: {theme['border']};}}
+    [data-baseweb="tab"] {{color: {theme['reference']};}}
+    [data-baseweb="tab"][aria-selected="true"] {{color: {theme['text']};}}
+    [data-baseweb="tab-highlight"] {{background: {theme['lines'][0]};}}
+    [data-testid="stMetric"] {{
+        background: {theme['panel']}; border: 1px solid {theme['border']};
+        border-radius: 12px; padding: 1rem;
+    }}
+    [data-testid="stMetricValue"] {{color: {theme['text']}; font-size: 1.65rem;}}
+    [data-testid="stExpander"] details {{border-color: {theme['border']};}}
+    .block-container {{max-width: 1400px; padding-top: 2rem;}}
+    .adasa-intro {{margin: .25rem 0 1.5rem; color: {theme['reference']};}}
+    .adasa-chip {{
+        display: inline-block; padding: .4rem .75rem; margin: 0 .4rem .5rem 0;
+        background: {theme['panel']}; border: 1px solid {theme['border']};
+        border-radius: 20px; color: {theme['text']}; font-size: .85rem;
+    }}
+    .adasa-summary {{
+        border-left: 3px solid {theme['lines'][0]}; padding: .65rem 1rem;
+        margin: .5rem 0 1rem; background: {theme['panel']};
+    }}
+    @media (max-width: 700px) {{
+        .block-container {{padding: 1rem;}}
+        [data-testid="stMetricValue"] {{font-size: 1.3rem;}}
+        [data-baseweb="tab-list"] {{gap: .35rem;}}
+    }}
+    @media (prefers-reduced-motion: no-preference) {{
+        .stApp button {{transition: background .15s ease, border-color .15s ease;}}
+    }}
+    </style>""", unsafe_allow_html=True)
+
+
+def comparison_header(symbols, data, amount, weights=None):
+    st.subheader(" and ".join(symbols))
+    start, end = data.index[0], data.index[-1]
+    labels = [f"{start:%d %b %Y} to {end:%d %b %Y}",
+              f"£{amount:,.2f} to start"]
+    if weights:
+        labels.append(" / ".join(f"{weight:.0%} {symbol}" for symbol, weight in weights.items()))
+    chips = "".join(f'<span class="adasa-chip">{escape(label)}</span>' for label in labels)
+    st.markdown(chips, unsafe_allow_html=True)
+    if len(data) < 30:
+        st.caption("Short period: risk figures may vary.")
+
+
+def overview_cards(symbols, growth, metrics, names):
+    for column, symbol in zip(st.columns(len(symbols)), symbols):
+        with column:
+            result = metrics[symbol]
+            st.metric(symbol, f"£{growth[symbol].iloc[-1]:,.2f}",
+                      f"{result['period_return']:+.2%}",
+                      help=METRIC_HELP["Return"])
+            st.caption("Combined investments" if symbol == "Portfolio" else names.get(symbol, symbol))
+    st.caption("Ending value · starting amount only")
+
+
+def comparison_summary(symbols, metrics):
+    first, second = symbols[:2]
+    difference = metrics[first]["period_return"] - metrics[second]["period_return"]
+    if abs(difference) < 0.00005:
+        text = f"{first} and {second} had the same return to two decimal places."
+    else:
+        higher, lower = (first, second) if difference > 0 else (second, first)
+        text = f"{higher} returned {abs(difference) * 100:.2f} percentage points more than {lower} over these dates."
+    st.markdown(f'<div class="adasa-summary">{escape(text)}</div>', unsafe_allow_html=True)
+
+
+def metric_table(symbols, metrics, annual_returns):
+    rows = []
+    for symbol in symbols:
+        row = {"Investment": symbol, "Return": metrics[symbol]["period_return"],
+               "Volatility": metrics[symbol]["annualised_volatility"],
+               "Max drawdown": metrics[symbol]["max_drawdown"]}
+        if any(value is not None for value in annual_returns.values()):
+            row["Annualised return"] = annual_returns[symbol]
+        rows.append(row)
+    table = pd.DataFrame(rows).set_index("Investment")
+    st.dataframe(table.style.format("{:.2%}", na_rep="Not shown"), width="stretch")
+
+
+def monthly_view(growth, mode):
+    st.subheader("Month by month")
+    if st.session_state.get("monthly_investment") not in growth.columns:
+        st.session_state["monthly_investment"] = growth.columns[0]
+    symbol = st.selectbox("Investment", list(growth.columns), key="monthly_investment")
+    returns = monthly_returns(growth[symbol])
+    if returns.empty:
+        st.info("Choose a longer period to see monthly returns.")
+        return
+    st.caption("The first and last months may be incomplete.")
+    st.plotly_chart(build_monthly_chart(returns, mode), theme=None, width="stretch",
+                    config={"displaylogo": False}, key="monthly_chart")
+    positive = int((returns > 0).sum())
+    negative = int((returns < 0).sum())
+    flat = int((returns == 0).sum())
+    columns = st.columns(3)
+    columns[0].metric("Positive months", positive)
+    columns[1].metric("Negative months", negative)
+    columns[2].metric("Flat months", flat)
+    table = returns.rename("Return").to_frame()
+    table.index = table.index.strftime("%b %Y")
+    st.dataframe(table.style.format("{:.2%}"), width="stretch")
+    st.download_button("Monthly returns CSV", returns.rename("return").to_csv().encode("utf-8"),
+                        f"adasa_{symbol.lower()}_monthly_returns.csv", mime="text/csv",
+                        on_click="ignore")
+
+
+def contribution_cards(values, invested):
+    if st.session_state.get("contribution_summary") not in values.columns:
+        st.session_state["contribution_summary"] = values.columns[0]
+    symbol = st.selectbox("Show totals for", list(values.columns), key="contribution_summary")
+    ending = values[symbol].iloc[-1]
+    total = invested.iloc[-1]
+    columns = st.columns(3)
+    columns[0].metric("Money invested", f"£{total:,.2f}")
+    columns[1].metric("Ending value", f"£{ending:,.2f}")
+    columns[2].metric("Investment gain", f"£{ending - total:,.2f}")
+
+
+def data_preview(data):
+    st.subheader("Prices used")
+    st.caption("Adjusted prices in the original currency.")
+    tail = st.checkbox("Newest first", value=True)
+    shown = data.sort_index(ascending=not tail).copy()
+    shown.index = shown.index.strftime("%d %b %Y")
+    st.dataframe(shown.style.format("{:,.4f}"), width="stretch", height=300)
+    st.caption(data.attrs.get("source", ""))
+    coverage_note(data)
+
+
+def coverage_note(data):
+    counts = data.attrs.get("available_dates", {})
+    excluded = data.attrs.get("excluded_dates", 0)
+    if counts:
+        rows = [{"Investment": symbol, "Available dates": count,
+                 "Dates used": len(data)} for symbol, count in counts.items()]
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    if excluded:
+        st.caption(f"{excluded} dates were left out because one investment had no closing price. "
+                   "Prices are compared by local trading date; exchanges may close at different times.")
+    else:
+        st.caption("Both investments have prices for every date shown.")

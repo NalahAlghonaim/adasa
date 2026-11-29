@@ -108,3 +108,24 @@ def build_contribution_chart(values, invested, mode="light"):
         yaxis=dict(title="Value (£)", tickprefix="£", gridcolor=theme["grid"]),
     )
     return fig
+
+
+def build_monthly_chart(returns, mode="light"):
+    theme = CHART_THEMES[mode]
+    labels = returns.index.strftime("%b %Y")
+    fig = go.Figure(go.Bar(
+        x=labels, y=returns,
+        marker_color=[theme["lines"][0] if value >= 0 else theme["lines"][1]
+                      for value in returns],
+        marker_pattern_shape=["" if value >= 0 else "/" for value in returns],
+        hovertemplate="%{x}<br>%{y:+.2%}<extra></extra>",
+    ))
+    fig.add_hline(y=0, line_color=theme["reference"])
+    fig.update_layout(
+        template="none", height=350, showlegend=False,
+        paper_bgcolor=theme["background"], plot_bgcolor=theme["background"],
+        font=dict(color=theme["text"]), margin=dict(l=55, r=20, t=20, b=65),
+        xaxis=dict(title=None, tickangle=-45, nticks=12),
+        yaxis=dict(title="Monthly return", tickformat=".0%", gridcolor=theme["grid"]),
+    )
+    return fig
