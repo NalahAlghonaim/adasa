@@ -57,6 +57,7 @@ def load_comparison(symbols, period="1y", start=None, end=None, provider=DATA_PR
     data.attrs["excluded_dates"] = len(combined) - len(data)
     if len(data) < 3:
         raise ValueError("Not enough shared trading dates.")
+    data.attrs["currencies"] = {symbol: prices.attrs.get("currency") for symbol, prices in series.items()}
     data.attrs["source"] = provider.source
     return data
 
@@ -131,8 +132,8 @@ def portfolio_allocation(data, weights, amount):
     return pd.DataFrame({
         "Starting weight": pd.Series(weights),
         "Ending weight": ending / ending.sum(),
-        "Starting value (£)": starting,
-        "Ending value (£)": ending,
+        f"Starting value ({data.attrs.get('currency', 'GBP')})": starting,
+        f"Ending value ({data.attrs.get('currency', 'GBP')})": ending,
     })
 
 
@@ -170,15 +171,17 @@ def monthly_returns(values):
 
 
 def contribution_export_frame(values, invested, deposits, data, amount, monthly, weights=None):
-    frame = values.rename(columns=lambda symbol: f"{symbol}_value_gbp").copy()
-    frame["money_invested_gbp"] = invested
-    frame["deposit_gbp"] = deposits
+    frame = values.rename(columns=lambda symbol: f"{symbol}_value").copy()
+    frame["money_invested"] = invested
+    frame["deposit"] = deposits
     for symbol in values:
-        frame[f"{symbol}_gain_gbp"] = values[symbol] - invested
-    frame["starting_amount_gbp"] = amount
-    frame["monthly_amount_gbp"] = monthly
+        frame[f"{symbol}_gain"] = values[symbol] - invested
+    frame["starting_amount"] = amount
+    frame["monthly_amount"] = monthly
     frame["source"] = data.attrs.get("source", "")
-    frame["currency_basis"] = "Asset returns without currency conversion"
+    frame["currency"] = data.attrs.get("currency", "GBP")
+    frame["fx_source"] = data.attrs.get("fx_source", "")
+    frame["currency_basis"] = "Historical exchange rates"
     frame["deposit_timing"] = "Close of first shared trading date in each following month"
     frame["portfolio_weights"] = "; ".join(
         f"{symbol}: {weight:.0%}" for symbol, weight in (weights or {}).items())

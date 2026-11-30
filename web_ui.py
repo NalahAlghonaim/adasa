@@ -1,4 +1,5 @@
 from html import escape
+from currency import currency_prefix
 
 import pandas as pd
 import streamlit as st
@@ -82,10 +83,11 @@ def apply_theme(mode):
 
 
 def comparison_header(symbols, data, amount, weights=None):
+    prefix = currency_prefix(data.attrs.get("currency", "GBP"))
     st.subheader(" and ".join(symbols))
     start, end = data.index[0], data.index[-1]
     labels = [f"{start:%d %b %Y} to {end:%d %b %Y}",
-              f"£{amount:,.2f} to start"]
+              f"{prefix}{amount:,.2f} to start"]
     if weights:
         labels.append(" / ".join(f"{weight:.0%} {symbol}" for symbol, weight in weights.items()))
     chips = "".join(f'<span class="adasa-chip">{escape(label)}</span>' for label in labels)
@@ -94,11 +96,12 @@ def comparison_header(symbols, data, amount, weights=None):
         st.caption("Short period: risk figures may vary.")
 
 
-def overview_cards(symbols, growth, metrics, names):
+def overview_cards(symbols, growth, metrics, names, currency="GBP"):
+    prefix = currency_prefix(currency)
     for column, symbol in zip(st.columns(len(symbols)), symbols):
         with column:
             result = metrics[symbol]
-            st.metric(symbol, f"£{growth[symbol].iloc[-1]:,.2f}",
+            st.metric(symbol, f"{prefix}{growth[symbol].iloc[-1]:,.2f}",
                       f"{result['period_return']:+.2%}",
                       help=METRIC_HELP["Return"])
             st.caption("Combined investments" if symbol == "Portfolio" else names.get(symbol, symbol))
@@ -129,7 +132,7 @@ def metric_table(symbols, metrics, annual_returns):
     st.dataframe(table.style.format("{:.2%}", na_rep="Not shown"), width="stretch")
 
 
-def monthly_view(growth, mode):
+def monthly_view(growth, mode, currency="GBP"):
     st.subheader("Month by month")
     if st.session_state.get("monthly_investment") not in growth.columns:
         st.session_state["monthly_investment"] = growth.columns[0]
@@ -151,26 +154,28 @@ def monthly_view(growth, mode):
     table = returns.rename("Return").to_frame()
     table.index = table.index.strftime("%b %Y")
     st.dataframe(table.style.format("{:.2%}"), width="stretch")
-    st.download_button("Monthly returns CSV", returns.rename("return").to_csv().encode("utf-8"),
-                        f"adasa_{symbol.lower()}_monthly_returns.csv", mime="text/csv",
+    export = returns.rename("return").to_frame().assign(currency=currency)
+    st.download_button("Monthly returns CSV", export.to_csv().encode("utf-8"),
+                        f"adasa_{symbol.lower()}_{currency.lower()}_monthly_returns.csv", mime="text/csv",
                         on_click="ignore")
 
 
-def contribution_cards(values, invested):
+def contribution_cards(values, invested, currency="GBP"):
+    prefix = currency_prefix(currency)
     if st.session_state.get("contribution_summary") not in values.columns:
         st.session_state["contribution_summary"] = values.columns[0]
     symbol = st.selectbox("Show totals for", list(values.columns), key="contribution_summary")
     ending = values[symbol].iloc[-1]
     total = invested.iloc[-1]
     columns = st.columns(3)
-    columns[0].metric("Money invested", f"£{total:,.2f}")
-    columns[1].metric("Ending value", f"£{ending:,.2f}")
-    columns[2].metric("Investment gain", f"£{ending - total:,.2f}")
+    columns[0].metric("Money invested", f"{prefix}{total:,.2f}")
+    columns[1].metric("Ending value", f"{prefix}{ending:,.2f}")
+    columns[2].metric("Investment gain", f"{prefix}{ending - total:,.2f}")
 
 
 def data_preview(data):
     st.subheader("Prices used")
-    st.caption("Adjusted prices in the original currency.")
+    st.caption(f"Adjusted prices in {data.attrs.get('currency', 'GBP')}.")
     tail = st.checkbox("Newest first", value=True)
     shown = data.sort_index(ascending=not tail).copy()
     shown.index = shown.index.strftime("%d %b %Y")

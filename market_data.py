@@ -25,7 +25,8 @@ class YahooFinanceProvider:
             options.update(start=start, end=end + timedelta(days=1))
         else:
             options["period"] = period
-        prices = yf.Ticker(symbol).history(**options)
+        ticker = yf.Ticker(symbol)
+        prices = ticker.history(**options)
 
         if prices.empty or "Close" not in prices:
             raise ValueError(f"No price data returned for {symbol}.")
@@ -40,6 +41,15 @@ class YahooFinanceProvider:
         if len(closing_prices) < 3:
             raise ValueError(f"Not enough valid closing prices for {symbol}.")
 
+        currency = ticker.get_history_metadata().get("currency")
+        minor_units = {"GBp": ("GBP", 100), "GBX": ("GBP", 100),
+                       "ZAc": ("ZAR", 100), "ILA": ("ILS", 100)}
+        if currency in minor_units:
+            currency, divisor = minor_units[currency]
+            closing_prices = closing_prices / divisor
+        if not isinstance(currency, str) or len(currency) != 3:
+            raise ValueError(f"Currency is unavailable for {symbol}.")
+        closing_prices.attrs["currency"] = currency.upper()
         return closing_prices
 
 

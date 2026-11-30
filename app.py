@@ -4,6 +4,7 @@ from math import isfinite
 import pandas as pd
 import streamlit as st
 from market_data import DATA_PROVIDER
+from currency import DEFAULT_CURRENCIES, available_currencies, exchange_rates, convert_prices, currency_prefix, fx_history_frame
 
 from analysis import contribution_export_frame, contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison
 from web_ui import apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
@@ -16,13 +17,29 @@ def search_investments(query):
 
 
 @st.cache_data(ttl=900, max_entries=40, show_spinner=False)
-def get_prices(symbols, period, start=None, end=None):
+def get_local_prices(symbols, period, start=None, end=None):
     if start is not None:
         data = load_comparison(symbols, period, start=start, end=end)
     else:
         data = load_comparison(symbols, period)
     data.attrs["retrieved_at"] = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
     return data
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_currencies():
+    return available_currencies()
+
+
+@st.cache_data(ttl=3600, max_entries=100, show_spinner=False)
+def get_exchange_rates(base, quote, start, end):
+    return exchange_rates(base, quote, start, end)
+
+
+@st.cache_data(ttl=900, max_entries=40, show_spinner=False)
+def get_prices(symbols, period, start=None, end=None, currency="GBP"):
+    data = get_local_prices(symbols, period, start, end)
+    return convert_prices(data, currency, get_exchange_rates)
 
 
 def main():
@@ -73,7 +90,19 @@ def main():
                                   min_value=date(1970, 1, 1), max_value=today)
             end = st.date_input("End date", today,
                                 min_value=date(1970, 1, 1), max_value=today)
-        amount = st.number_input("Starting amount (£)", min_value=0.01,
+        try:
+            currencies = get_currencies()
+        except Exception:
+            currencies = DEFAULT_CURRENCIES
+            st.caption("Currency list unavailable. Showing GBP, SAR and USD.")
+        codes = list(dict.fromkeys(["GBP", "SAR", "USD", *sorted(currencies)]))
+        currency = st.selectbox("Currency", codes, key="display_currency",
+                                format_func=lambda code: f"{code} · {currencies.get(code, code)}")
+        if currency is None:
+            st.info("Choose a currency.")
+            return
+        prefix = currency_prefix(currency)
+        amount = st.number_input(f"Starting amount ({currency})", key="starting_amount", min_value=0.01,
                                  value=100.0, step=100.0, format="%.2f")
         include_portfolio = st.checkbox("Include a portfolio")
         first_weight = 50
@@ -93,10 +122,12 @@ def main():
     weights = {first: first_weight / 100, second: 1 - first_weight / 100}
     requested_label = f"{start} to {end}" if period == "custom" else period
     if st.sidebar.button("Refresh prices"):
-        get_prices.clear(symbols, period, start, end)
+        get_local_prices.clear(symbols, period, start, end)
+        get_prices.clear()
+        get_exchange_rates.clear()
     try:
         with st.spinner("Loading prices..."):
-            data = get_prices(symbols, period, start, end)
+            data = get_prices(symbols, period, start, end, currency)
             metrics, growth, drawdowns = prepare_comparison(data, amount)
             st.session_state["last_comparison"] = {
                 "symbols": symbols, "label": requested_label, "data": data,
@@ -104,8 +135,8 @@ def main():
             }
     except Exception:
         previous = st.session_state.get("last_comparison")
-        if not isinstance(previous, dict):
-            st.error("Could not load this comparison. Try another investment or period.")
+        if not isinstance(previous, dict) or previous.get("data").attrs.get("currency") != currency:
+            st.error("Could not load prices or exchange rates. Try another currency or period.")
             return
         symbols = previous["symbols"]
         requested_label = previous["label"]
@@ -130,13 +161,13 @@ def main():
     annual_returns = {symbol: annualised_return(growth[symbol])
                       for symbol in display_symbols}
     comparison_header(symbols, data, amount, weights if include_portfolio else None)
-    overview_cards(display_symbols, growth, metrics, names)
+    overview_cards(display_symbols, growth, metrics, names, currency)
     overview, contributions, returns_tab, details = st.tabs(
         ["Overview", "Monthly contributions", "Returns and risk", "Data and downloads"])
     with overview:
         chart_view = st.segmented_control("Chart view", ["Value", "Percentage change"],
                                           default="Value", required=True, key="chart_view")
-        fig = build_comparison_chart(growth, drawdowns, amount, mode)
+        fig = build_comparison_chart(growth, drawdowns, amount, mode, currency)
         if chart_view == "Percentage change":
             for trace in fig.data:
                 if trace.yaxis == "y":
@@ -152,7 +183,7 @@ def main():
         metric_table(display_symbols, metrics, annual_returns)
     with contributions:
         st.subheader("Keep adding each month")
-        monthly = st.number_input("Monthly amount (£)", min_value=0.0,
+        monthly = st.number_input(f"Monthly amount ({currency})", key="monthly_amount", min_value=0.0,
                                   value=0.0, step=50.0, format="%.2f")
         st.caption("Add a regular monthly amount.")
         try:
@@ -161,25 +192,25 @@ def main():
         except ValueError as error:
             st.info(str(error))
         else:
-            st.plotly_chart(build_contribution_chart(contributed_values, invested, mode),
+            st.plotly_chart(build_contribution_chart(contributed_values, invested, mode, currency),
                             theme=None, width="stretch", config={"displaylogo": False})
-            contribution_cards(contributed_values, invested)
+            contribution_cards(contributed_values, invested, currency)
             contribution_summary = pd.DataFrame({
-                "Money invested (£)": invested.iloc[-1],
-                "Ending value (£)": contributed_values.iloc[-1],
-                "Investment gain (£)": contributed_values.iloc[-1] - invested.iloc[-1],
+                f"Money invested ({currency})": invested.iloc[-1],
+                f"Ending value ({currency})": contributed_values.iloc[-1],
+                f"Investment gain ({currency})": contributed_values.iloc[-1] - invested.iloc[-1],
             })
-            st.dataframe(contribution_summary.style.format("£{:,.2f}"), width="stretch")
+            st.dataframe(contribution_summary.style.format(prefix + "{:,.2f}"), width="stretch")
             contribution_export = contribution_export_frame(
                 contributed_values, invested, deposits, data, amount, monthly,
                 weights if include_portfolio else None)
             st.download_button("Contribution history CSV",
                 contribution_export.rename_axis("date").to_csv().encode("utf-8"),
-                "adasa_monthly_contributions.csv", mime="text/csv", on_click="ignore")
-            st.caption("Illustrative £ values, without currency conversion.")
+                f"adasa_monthly_contributions_{currency.lower()}.csv", mime="text/csv", on_click="ignore")
+            st.caption(f"Values in {currency}, including historical exchange rates.")
     returns, daily_details, correlation = analyse_daily_returns(growth)
     with returns_tab:
-        monthly_view(growth, mode)
+        monthly_view(growth, mode, currency)
     with returns_tab.expander("Daily returns"):
         daily_rows = []
         for symbol in display_symbols:
@@ -206,7 +237,7 @@ def main():
             allocation = portfolio_allocation(data, weights, amount)
             st.dataframe(allocation.style.format({
                 "Starting weight": "{:.1%}", "Ending weight": "{:.1%}",
-                "Starting value (£)": "£{:,.2f}", "Ending value (£)": "£{:,.2f}",
+                f"Starting value ({currency})": prefix + "{:,.2f}", f"Ending value ({currency})": prefix + "{:,.2f}",
             }), width="stretch")
             st.caption("Weights change with prices. No rebalancing.")
 
@@ -215,8 +246,10 @@ def main():
         row = {"investment": symbol, **metrics[symbol], **daily_details[symbol]}
         row.update(
             start_date=str(data.index[0].date()), end_date=str(data.index[-1].date()),
-            starting_amount_gbp=amount, illustrated_end_value_gbp=growth[symbol].iloc[-1],
-            currency_basis="Asset returns without currency conversion",
+            starting_amount=amount, ending_value=growth[symbol].iloc[-1],
+            currency=currency, currency_basis="Historical exchange rates",
+            fx_source=data.attrs.get("fx_source", ""),
+            original_currency=data.attrs["currencies"].get(symbol, "Mixed"),
             source=data.attrs.get("source", DATA_PROVIDER.source),
             annualised_return=annual_returns[symbol],
             return_basis="Adjusted returns; no taxes or trading costs",
@@ -228,11 +261,13 @@ def main():
     daily_frames = []
     for symbol in display_symbols:
         frame = pd.DataFrame({
-            "investment": symbol, "illustrated_value_gbp": growth[symbol],
+            "investment": symbol, "value": growth[symbol],
             "daily_return": returns[symbol].reindex(growth.index),
             "drawdown": drawdowns[symbol],
-            "starting_amount_gbp": amount,
-            "currency_basis": "Asset returns without currency conversion",
+            "starting_amount": amount,
+            "original_currency": data.attrs["currencies"].get(symbol, "Mixed"),
+            "currency": currency, "currency_basis": "Historical exchange rates",
+            "fx_source": data.attrs.get("fx_source", ""),
             "source": data.attrs.get("source", DATA_PROVIDER.source),
             "portfolio_weights": "; ".join(f"{key}: {value:.0%}" for key, value in weights.items())
             if symbol == "Portfolio" else "",
@@ -243,12 +278,14 @@ def main():
         data_preview(data)
         st.subheader("Downloads")
         st.caption("Returns and drawdowns in CSV files use decimals: 0.05 means 5%. "
-                   "Pound values exclude exchange rate changes, taxes and trading costs.")
-        filename = f"adasa_{first.lower()}_{second.lower()}_{data.index[0].date()}_{data.index[-1].date()}"
+                   "Values include historical exchange rates and exclude taxes and trading costs.")
+        filename = f"adasa_{first.lower()}_{second.lower()}_{currency.lower()}_{data.index[0].date()}_{data.index[-1].date()}"
         st.download_button("Summary CSV", summary_csv, f"{filename}_summary.csv",
                             mime="text/csv", on_click="ignore")
         st.download_button("Daily values CSV", daily_csv, f"{filename}_daily.csv",
                             mime="text/csv", on_click="ignore")
+        st.download_button("Exchange rates CSV", fx_history_frame(data).to_csv(index=False).encode("utf-8"),
+                            f"{filename}_exchange_rates.csv", mime="text/csv", on_click="ignore")
 
     st.divider()
     with st.expander("How it works"):
@@ -272,8 +309,12 @@ def main():
             "Click a legend name to hide or show a line."
         )
         st.markdown(
-            "Pound values exclude exchange rate changes, taxes and trading costs. "
+            "Values include historical exchange rates and exclude taxes and trading costs. "
             "Past performance does not predict future results."
+        )
+        st.markdown(
+            "Exchange rates: Frankfurter daily reference rates. Missing dates use the most recent "
+            "earlier rate, up to seven days old. These rates may differ from bank or broker rates."
         )
         if "retrieved_at" in data.attrs:
             st.caption(f"Prices retrieved {data.attrs['retrieved_at']}")
