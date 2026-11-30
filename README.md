@@ -6,11 +6,9 @@ Choose two investments, a period and a starting amount to compare growth, return
 
 ## Run locally
 
-With the virtual environment activated:
-
 ```bash
 python -m pip install -r requirements.txt
 python -m streamlit run app.py
 ```
 
-Prices come from Yahoo Finance through yfinance. Currency conversion is not included yet.
+Prices come from Tiingo. Historical exchange rates come from Frankfurter.

@@ -2,10 +2,15 @@ from math import isfinite
 
 from chart_style import CHART_THEMES, style_chart
 
-from analysis import INVESTMENTS, calculate_metrics, load_comparison
+from analysis import INVESTMENTS, calculate_metrics, load_comparison as load_price_comparison
+from currency import convert_prices
 
 import matplotlib.pyplot as plt
 from matplotlib.widgets import Button, TextBox, RadioButtons
+
+
+def load_comparison(symbols, period):
+    return convert_prices(load_price_comparison(symbols, period), "GBP")
 
 
 def style_button(button, theme, active):

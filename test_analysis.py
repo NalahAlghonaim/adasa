@@ -1,9 +1,10 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 import pandas as pd
 
 from analysis import calculate_metrics, load_comparison, load_prices
+from market_data import TiingoProvider
 
 
 class AnalysisTests(unittest.TestCase):
@@ -41,7 +42,7 @@ class AnalysisTests(unittest.TestCase):
         dates = pd.date_range("2026-01-01", periods=5)
         load.side_effect = [pd.Series([1., 2., 3., 4.], index=dates[:4]),
                             pd.Series([2., 3., 4., 5.], index=dates[1:])]
-        data = load_comparison(["SPY", "GLD"], "1y")
+        data = load_comparison(["SPY", "GLD"], "1y", provider=Mock(source="Tiingo adjusted closes"))
         self.assertEqual(list(data.index), list(dates[1:4]))
         self.assertEqual(list(data.columns), ["SPY", "GLD"])
 
@@ -51,22 +52,46 @@ class AnalysisTests(unittest.TestCase):
         load.side_effect = [pd.Series([1., 2., 3.], index=dates[:3]),
                             pd.Series([1., 2., 3.], index=dates[1:])]
         with self.assertRaises(ValueError):
-            load_comparison(["SPY", "GLD"], "1y")
+            load_comparison(["SPY", "GLD"], "1y", provider=Mock(source="Tiingo adjusted closes"))
 
-    @patch("analysis.yf.Ticker")
-    def test_download_options_and_cleaning(self, ticker):
-        ticker.return_value.history.return_value = pd.DataFrame(
-            {"Close": [100., None, 110., 120.]})
-        prices = load_prices("SPY", "6mo")
+    @patch("market_data.requests.get")
+    def test_download_options_and_cleaning(self, get):
+        metadata = Mock(status_code=200)
+        metadata.json.return_value = {"exchangeCode": "NYSE ARCA"}
+        history = Mock(status_code=200)
+        history.json.return_value = [
+            {"date": "2025-01-03T00:00:00Z", "adjClose": 120.},
+            {"date": "2025-01-01T00:00:00Z", "adjClose": 100.},
+            {"date": "2025-01-02T00:00:00Z", "adjClose": 110.},
+        ]
+        get.side_effect = [metadata, history]
+        prices = load_prices("SPY", "6mo", provider=TiingoProvider("sample-only"))
         self.assertEqual(list(prices), [100., 110., 120.])
-        ticker.return_value.history.assert_called_once_with(
-            period="6mo", interval="1d", auto_adjust=True)
+        self.assertEqual(prices.attrs["currency"], "USD")
+        self.assertEqual(get.call_args.kwargs["params"]["resampleFreq"], "daily")
 
-    @patch("analysis.yf.Ticker")
-    def test_empty_download(self, ticker):
-        ticker.return_value.history.return_value = pd.DataFrame()
+    @patch("market_data.requests.get")
+    def test_exchange_is_looked_up_once_per_ticker(self, get):
+        metadata = Mock(status_code=200)
+        metadata.json.return_value = {"exchangeCode": "NYSE ARCA"}
+        history = Mock(status_code=200)
+        history.json.return_value = [
+            {"date": f"2025-01-0{day}T00:00:00Z", "adjClose": 100. + day} for day in (1, 2, 3)]
+        get.side_effect = [metadata, history, history]
+        provider = TiingoProvider("sample-only")
+        load_prices("SPY", "1y", provider=provider)
+        load_prices("SPY", "5y", provider=provider)
+        self.assertEqual(get.call_count, 3)
+
+    @patch("market_data.requests.get")
+    def test_empty_download(self, get):
+        metadata = Mock(status_code=200)
+        metadata.json.return_value = {"exchangeCode": "NYSE ARCA"}
+        history = Mock(status_code=200)
+        history.json.return_value = []
+        get.side_effect = [metadata, history]
         with self.assertRaises(ValueError):
-            load_prices("SPY")
+            load_prices("SPY", provider=TiingoProvider("sample-only"))
 
 
 if __name__ == "__main__":

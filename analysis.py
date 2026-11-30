@@ -1,7 +1,7 @@
 from math import isclose, isfinite
 
 import pandas as pd
-from market_data import DATA_PROVIDER
+from market_data import get_data_provider
 
 
 INVESTMENTS = {
@@ -41,12 +41,14 @@ def calculate_metrics(closing_prices):
         "max_drawdown": max_drawdown,
     }
 
-def load_prices(symbol, period="1y", start=None, end=None, provider=DATA_PROVIDER):
+def load_prices(symbol, period="1y", start=None, end=None, provider=None):
+    provider = provider if provider is not None else get_data_provider()
     return provider.load_prices(symbol, period=period, start=start, end=end)
 
-def load_comparison(symbols, period="1y", start=None, end=None, provider=DATA_PROVIDER):
+def load_comparison(symbols, period="1y", start=None, end=None, provider=None):
     if len(symbols) < 2 or len(set(symbols)) != len(symbols):
         raise ValueError("Choose different investments.")
+    provider = provider if provider is not None else get_data_provider()
     options = {"period": period}
     if start is not None or end is not None:
         options.update(start=start, end=end)
