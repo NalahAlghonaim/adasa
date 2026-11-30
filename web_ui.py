@@ -59,7 +59,35 @@ def apply_theme(mode):
         border-radius: 12px; padding: 1rem;
     }}
     [data-testid="stMetricValue"] {{color: {theme['text']}; font-size: 1.65rem;}}
+    [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Up"]) {{
+        background: {theme['up_background']};
+    }}
+    [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Up"]),
+    [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Up"]) p {{color: {theme['up']};}}
+    [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Down"]) {{
+        background: {theme['down_background']};
+    }}
+    [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Down"]),
+    [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Down"]) p {{color: {theme['down']};}}
+    [data-testid="stSelectbox"] [role="group"],
+    [data-testid="stSelectbox"] [role="group"] button {{
+        background: {theme['panel']}; color: {theme['text']}; border-color: {theme['border']};
+    }}
+    [data-variant="segmented_control"]:not([data-selected]) {{
+        background: {theme['panel']}; border-color: {theme['border']};
+    }}
+    [data-testid="stRadioOption"]:not([data-selected]) > div > div:first-child,
+    [data-testid="stCheckbox"] label:not([data-selected]) > div:first-of-type {{
+        background: {theme['panel']}; border-color: {theme['reference']};
+    }}
     [data-testid="stExpander"] details {{border-color: {theme['border']};}}
+    [data-testid="stExpander"] summary,
+    [data-testid="stExpander"] summary:hover {{background: {theme['panel']}; color: {theme['text']};}}
+    [data-testid="stTable"] table {{border-color: {theme['border']};}}
+    [data-testid="stTable"] th, [data-testid="stTable"] td {{
+        background: {theme['background']}; color: {theme['text']}; border-color: {theme['border']};
+    }}
+    [data-testid="stTable"] thead th {{background: {theme['panel']}; color: {theme['reference']};}}
     .block-container {{max-width: 1400px; padding-top: 2rem;}}
     .adasa-intro {{margin: .25rem 0 1.5rem; color: {theme['reference']};}}
     .adasa-chip {{
@@ -119,6 +147,15 @@ def comparison_summary(symbols, metrics):
     st.markdown(f'<div class="adasa-summary">{escape(text)}</div>', unsafe_allow_html=True)
 
 
+def show_table(table, height=None):
+    """Show a table in the page colours. st.dataframe stays light in dark mode, so tables use st.table."""
+    if height is None:
+        st.table(table)
+        return
+    with st.container(height=height):
+        st.table(table)
+
+
 def metric_table(symbols, metrics, annual_returns):
     rows = []
     for symbol in symbols:
@@ -129,7 +166,7 @@ def metric_table(symbols, metrics, annual_returns):
             row["Annualised return"] = annual_returns[symbol]
         rows.append(row)
     table = pd.DataFrame(rows).set_index("Investment")
-    st.dataframe(table.style.format("{:.2%}", na_rep="Not shown"), width="stretch")
+    show_table(table.style.format("{:.2%}", na_rep="Not shown"))
 
 
 def monthly_view(growth, mode, currency="GBP"):
@@ -153,7 +190,7 @@ def monthly_view(growth, mode, currency="GBP"):
     columns[2].metric("Flat months", flat)
     table = returns.rename("Return").to_frame()
     table.index = table.index.strftime("%b %Y")
-    st.dataframe(table.style.format("{:.2%}"), width="stretch")
+    show_table(table.style.format("{:.2%}"), height=300)
     export = returns.rename("return").to_frame().assign(currency=currency)
     st.download_button("Monthly returns CSV", export.to_csv().encode("utf-8"),
                         f"adasa_{symbol.lower()}_{currency.lower()}_monthly_returns.csv", mime="text/csv",
@@ -179,7 +216,7 @@ def data_preview(data):
     tail = st.checkbox("Newest first", value=True)
     shown = data.sort_index(ascending=not tail).copy()
     shown.index = shown.index.strftime("%d %b %Y")
-    st.dataframe(shown.style.format("{:,.4f}"), width="stretch", height=300)
+    show_table(shown.style.format("{:,.4f}"), height=300)
     st.caption(data.attrs.get("source", ""))
     coverage_note(data)
 
@@ -190,7 +227,7 @@ def coverage_note(data):
     if counts:
         rows = [{"Investment": symbol, "Available dates": count,
                  "Dates used": len(data)} for symbol, count in counts.items()]
-        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        show_table(pd.DataFrame(rows).set_index("Investment"))
     if excluded:
         st.caption(f"{excluded} dates were left out because one investment had no closing price. "
                    "Prices are compared by local trading date; exchanges may close at different times.")

@@ -60,6 +60,7 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light", currency="GB
         modebar=dict(bgcolor=theme["background"], color=theme["reference"],
                      activecolor=theme["text"]),
     )
+    fig.update_yaxes(automargin=True, title_standoff=10)
     return fig
 
 
@@ -82,6 +83,7 @@ def build_return_distribution(returns, mode="light"):
         xaxis=dict(title="Daily return", tickformat=".1%", gridcolor=theme["grid"]),
         yaxis=dict(title="Share of trading days", ticksuffix="%", gridcolor=theme["grid"]),
     )
+    fig.update_yaxes(automargin=True, title_standoff=10)
     return fig
 
 
@@ -110,6 +112,7 @@ def build_contribution_chart(values, invested, mode="light", currency="GBP"):
         xaxis=dict(title="Date", gridcolor=theme["grid"]),
         yaxis=dict(title=f"Value ({currency})", tickprefix=prefix, gridcolor=theme["grid"]),
     )
+    fig.update_yaxes(automargin=True, title_standoff=10)
     return fig
 
 
@@ -131,4 +134,5 @@ def build_monthly_chart(returns, mode="light"):
         xaxis=dict(title=None, tickangle=-45, nticks=12),
         yaxis=dict(title="Monthly return", tickformat=".0%", gridcolor=theme["grid"]),
     )
+    fig.update_yaxes(automargin=True, title_standoff=10)
     return fig

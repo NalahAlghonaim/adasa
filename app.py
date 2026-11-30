@@ -7,7 +7,7 @@ from market_data import get_data_provider as get_provider, MarketDataUnavailable
 from currency import DEFAULT_CURRENCIES, available_currencies, exchange_rates, convert_prices, currency_prefix, fx_history_frame
 
 from analysis import contribution_export_frame, contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison
-from web_ui import apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
+from web_ui import show_table, apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
 from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution
 
 
@@ -194,10 +194,10 @@ def show_overview(data, choice, results, mode):
         prefix = currency_prefix(currency)
         with st.expander("Portfolio allocation"):
             allocation = portfolio_allocation(data, choice["weights"], amount)
-            st.dataframe(allocation.style.format({
+            show_table(allocation.style.format({
                 "Starting weight": "{:.1%}", "Ending weight": "{:.1%}",
                 f"Starting value ({currency})": prefix + "{:,.2f}", f"Ending value ({currency})": prefix + "{:,.2f}",
-            }), width="stretch")
+            }))
             st.caption("Weights change with prices. No rebalancing.")
 
 
@@ -221,7 +221,7 @@ def show_contributions(data, choice, mode):
         f"Ending value ({currency})": values.iloc[-1],
         f"Investment gain ({currency})": values.iloc[-1] - invested.iloc[-1],
     })
-    st.dataframe(summary.style.format(currency_prefix(currency) + "{:,.2f}"), width="stretch")
+    show_table(summary.style.format(currency_prefix(currency) + "{:,.2f}"))
     export = contribution_export_frame(values, invested, deposits, data, amount, monthly, weights)
     st.download_button("Contribution history CSV",
                        export.rename_axis("date").to_csv().encode("utf-8"),
@@ -243,14 +243,14 @@ def show_returns(choice, results, mode):
                 "Worst date": str(detail["worst_date"].date()),
                 "Trading intervals": detail["observations"],
             })
-        st.dataframe(pd.DataFrame(daily_rows), hide_index=True, width="stretch")
+        show_table(pd.DataFrame(daily_rows).set_index("Investment"))
         st.plotly_chart(build_return_distribution(results["returns"], mode), theme=None,
                         width="stretch", config={"displaylogo": False},
                         key="return_distribution")
     with st.expander("Correlation"):
         st.caption("Daily returns: +1 move together, -1 move oppositely. "
                    "Blank means unavailable.")
-        st.dataframe(results["correlation"].style.format("{:.2f}", na_rep="—"), width="stretch")
+        show_table(results["correlation"].style.format("{:.2f}", na_rep="—"))
 
 
 def export_columns(data, choice, symbol):
