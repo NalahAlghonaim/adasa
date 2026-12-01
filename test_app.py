@@ -7,6 +7,7 @@ from streamlit.testing.v1 import AppTest
 
 from currency import DEFAULT_CURRENCIES
 from market_data import MarketDataUnavailable
+from web_ui import benchmark_text
 
 SPY, GOLD, QQQ = "SPY · SPDR S&P 500 ETF", "GLD · SPDR Gold Shares", "QQQ · Invesco QQQ"
 VTI, BOND, APPLE = "VTI · Vanguard Total Stock Market ETF", "BND · Vanguard Total Bond Market ETF", "AAPL · Apple"
@@ -115,6 +116,26 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(len(app.warning), 1)
         self.assertFalse(app.get("plotly_chart"))
         self.assertNotIn("last_comparison", app.session_state)
+
+    def test_portfolio_is_compared_with_benchmark(self):
+        app = self.app.run()
+        self.assertFalse(any(box.label == "Compare with" for box in app.selectbox))
+        app.checkbox(key="include_portfolio").check().run()
+        self.assertEqual(app.selectbox(key="benchmark").value, "SPY")
+        self.assertTrue(any("than SPY" in item.value or "as SPY" in item.value for item in app.markdown))
+        app.selectbox(key="benchmark").set_value("GLD").run()
+        self.assertFalse(app.exception)
+        self.assertTrue(any("as GLD" in item.value or "than GLD" in item.value for item in app.markdown))
+
+    def test_benchmark_text(self):
+        portfolio = {"period_return": 0.05, "annualised_volatility": 0.10, "max_drawdown": -0.08}
+        benchmark = {"period_return": 0.08, "annualised_volatility": 0.15, "max_drawdown": -0.12}
+        self.assertEqual(benchmark_text(portfolio, benchmark, "SPY"),
+                         "The portfolio returned 3.00 percentage points less than SPY, "
+                         "with lower volatility and a smaller biggest fall.")
+        self.assertEqual(benchmark_text(benchmark, portfolio, "GLD"),
+                         "The portfolio returned 3.00 percentage points more than GLD, "
+                         "with higher volatility and a larger biggest fall.")
 
     def test_missing_key_shows_message(self):
         self.mocks[0].side_effect = MarketDataUnavailable("Price data is not configured yet.")

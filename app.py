@@ -7,7 +7,7 @@ from market_data import get_data_provider as get_provider, MarketDataUnavailable
 from currency import DEFAULT_CURRENCIES, available_currencies, exchange_rates, convert_prices, currency_prefix, fx_history_frame
 
 from analysis import contribution_export_frame, contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison
-from web_ui import join_names, show_table, apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
+from web_ui import benchmark_summary, join_names, show_table, apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
 from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution
 
 
@@ -119,11 +119,16 @@ def sidebar_controls(names):
                                  value=100.0, step=100.0, format="%.2f")
         include_portfolio = st.checkbox("Include a portfolio", key="include_portfolio")
         weights = choose_weights(symbols) if include_portfolio else equal_weights(symbols)
+        benchmark = None
+        if include_portfolio:
+            benchmark = st.selectbox("Compare with", symbols, key="benchmark",
+                                     index=symbols.index("SPY") if "SPY" in symbols else 0)
     return {
         "symbols": symbols, "period": period, "start": start, "end": end,
         "currency": currency, "amount": amount, "portfolio": include_portfolio,
         "weights": {symbol: weight / 100 for symbol, weight in weights.items()},
         "label": f"{start} to {end}" if period == "custom" else period,
+        "benchmark": benchmark,
     }
 
 
@@ -156,12 +161,13 @@ def load_data(choice):
             return None
         st.warning(f"{message} Showing saved results for {join_names(previous['symbols'])}, {previous['label']}.")
         saved_choice = dict(choice)
-        for key in ("symbols", "label", "weights", "portfolio"):
+        for key in ("symbols", "label", "weights", "portfolio", "benchmark"):
             saved_choice[key] = previous[key]
         return previous["data"], saved_choice
     st.session_state["last_comparison"] = {
         "symbols": choice["symbols"], "label": choice["label"], "data": data,
         "weights": choice["weights"], "portfolio": choice["portfolio"],
+        "benchmark": choice["benchmark"],
     }
     return data, choice
 
@@ -385,6 +391,8 @@ def main():
     comparison_header(choice["symbols"], data, choice["amount"],
                       choice["weights"] if choice["portfolio"] else None)
     overview_cards(results["symbols"], results["growth"], results["metrics"], names, choice["currency"])
+    if choice["portfolio"]:
+        benchmark_summary(results["metrics"], choice["benchmark"])
     overview, contributions, returns_tab, details = st.tabs(
         ["Overview", "Monthly contributions", "Returns and risk", "Data and downloads"])
     with overview:

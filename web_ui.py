@@ -146,16 +146,23 @@ def overview_cards(symbols, growth, metrics, names, currency="GBP"):
     st.caption("Ending value · starting amount only")
 
 
-def comparison_summary(symbols, metrics):
-    first, second = symbols[:2]
-    difference = metrics[first]["period_return"] - metrics[second]["period_return"]
+def benchmark_text(portfolio, benchmark, name):
+    """Describe the portfolio against the benchmark, using the same metrics as the table."""
+    difference = portfolio["period_return"] - benchmark["period_return"]
     if abs(difference) < 0.00005:
-        text = f"{first} and {second} had the same return to two decimal places."
+        text = f"The portfolio had the same return as {name}"
     else:
-        higher, lower = (first, second) if difference > 0 else (second, first)
-        text = f"{higher} returned {abs(difference) * 100:.2f} percentage points more than {lower} over these dates."
-    st.markdown(f'<div class="adasa-summary">{escape(text)}</div>', unsafe_allow_html=True)
+        direction = "more" if difference > 0 else "less"
+        text = f"The portfolio returned {abs(difference) * 100:.2f} percentage points {direction} than {name}"
+    volatility = "lower" if portfolio["annualised_volatility"] < benchmark["annualised_volatility"] else "higher"
+    # Drawdowns are negative, so a larger number means a smaller fall.
+    fall = "smaller" if portfolio["max_drawdown"] > benchmark["max_drawdown"] else "larger"
+    return f"{text}, with {volatility} volatility and a {fall} biggest fall."
 
+
+def benchmark_summary(metrics, benchmark):
+    text = benchmark_text(metrics["Portfolio"], metrics[benchmark], benchmark)
+    st.markdown(f'<div class="adasa-summary">{escape(text)}</div>', unsafe_allow_html=True)
 
 def show_table(table, height=None):
     """Show a table in the page colours. st.dataframe stays light in dark mode, so tables use st.table."""
