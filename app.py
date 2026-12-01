@@ -7,7 +7,7 @@ from market_data import get_data_provider as get_provider, MarketDataUnavailable
 from currency import DEFAULT_CURRENCIES, available_currencies, exchange_rates, convert_prices, currency_prefix, fx_history_frame
 
 from analysis import contribution_export_frame, contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison
-from web_ui import show_table, apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
+from web_ui import join_names, show_table, apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
 from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution
 
 
@@ -54,19 +54,18 @@ def choose_investments(names):
         if matches:
             st.caption(f"{len(matches)} matches added to the investment lists.")
         else:
-            st.caption("No matches. Enter a ticker in either investment field.")
+            st.caption("No matches. You can type a ticker into the investments box.")
     options = [f"{symbol} · {label}" for symbol, label in names.items()]
-    first = st.selectbox("Investment 1", options, index=list(names).index("SPY"),
-                         accept_new_options=True, key="first_investment")
-    second = st.selectbox("Investment 2", options, index=list(names).index("GLD"),
-                          accept_new_options=True, key="second_investment")
-    if first is None or second is None or not first.strip() or not second.strip():
+    defaults = [option for option in options if option.split(" · ")[0] in ("SPY", "GLD")]
+    chosen = st.multiselect("Investments", options, default=defaults, max_selections=5,
+                            accept_new_options=True, key="investments",
+                            placeholder="Choose 2 to 5 investments")
+    symbols = [value.split(" · ", 1)[0].strip().upper() for value in chosen if value.strip()]
+    if len(symbols) < 2:
         return None
-    first, second = (value.split(" · ", 1)[0].strip().upper() for value in (first, second))
-    for symbol in (first, second):
+    for symbol in symbols:
         names.setdefault(symbol, symbol)
-    return first, second
-
+    return tuple(symbols)
 
 def choose_currency():
     try:
@@ -79,15 +78,30 @@ def choose_currency():
                         format_func=lambda code: f"{code} · {currencies.get(code, code)}")
 
 
+def equal_weights(symbols):
+    """Split 100% as evenly as possible, for example 34, 33 and 33."""
+    share, extra = divmod(100, len(symbols))
+    return {symbol: share + (1 if index < extra else 0) for index, symbol in enumerate(symbols)}
+
+
+def choose_weights(symbols):
+    st.caption("Starting weights")
+    weights = {}
+    for symbol, default in equal_weights(symbols).items():
+        weights[symbol] = st.number_input(f"{symbol} (%)", min_value=0, max_value=100,
+                                          value=default, step=5, key=f"weight_{symbol}")
+    st.caption(f"Total: {sum(weights.values())}%")
+    return weights
+
+
 def sidebar_controls(names):
     """Show the sidebar and return the user's choices, or None if something is missing."""
     with st.sidebar:
         st.header("Comparison")
-        investments = choose_investments(names)
-        if investments is None:
-            st.info("Choose two investments to compare.")
+        symbols = choose_investments(names)
+        if symbols is None:
+            st.info("Choose 2 to 5 investments to compare.")
             return None
-        first, second = investments
         period = st.radio("Period", list(PERIOD_LABELS), index=2, horizontal=True,
                           key="period", format_func=PERIOD_LABELS.get)
         start = end = None
@@ -103,15 +117,12 @@ def sidebar_controls(names):
             return None
         amount = st.number_input(f"Starting amount ({currency})", key="starting_amount", min_value=0.01,
                                  value=100.0, step=100.0, format="%.2f")
-        include_portfolio = st.checkbox("Include a portfolio")
-        first_weight = 50
-        if include_portfolio:
-            first_weight = st.slider(f"{first} starting weight (%)", 0, 100, 50)
-            st.caption(f"{second}: {100 - first_weight}%")
+        include_portfolio = st.checkbox("Include a portfolio", key="include_portfolio")
+        weights = choose_weights(symbols) if include_portfolio else equal_weights(symbols)
     return {
-        "symbols": (first, second), "period": period, "start": start, "end": end,
+        "symbols": symbols, "period": period, "start": start, "end": end,
         "currency": currency, "amount": amount, "portfolio": include_portfolio,
-        "weights": {first: first_weight / 100, second: 1 - first_weight / 100},
+        "weights": {symbol: weight / 100 for symbol, weight in weights.items()},
         "label": f"{start} to {end}" if period == "custom" else period,
     }
 
@@ -120,8 +131,11 @@ def check_choices(choice):
     """Return a message if the choices can't be compared, otherwise None."""
     if choice["period"] == "custom" and choice["start"] >= choice["end"]:
         return "Choose an end date after the start date."
-    if choice["symbols"][0] == choice["symbols"][1]:
-        return "Choose two different investments."
+    if len(set(choice["symbols"])) != len(choice["symbols"]):
+        return "Choose different investments."
+    total = round(sum(choice["weights"].values()) * 100)
+    if choice["portfolio"] and total != 100:
+        return f"Portfolio weights must add up to 100%. They add up to {total}%."
     if not isfinite(choice["amount"]) or choice["amount"] <= 0:
         return "Enter a valid initial investment amount."
     return None
@@ -140,8 +154,7 @@ def load_data(choice):
         if previous is None or previous["data"].attrs.get("currency") != choice["currency"]:
             st.warning(message)
             return None
-        first, second = previous["symbols"]
-        st.warning(f"{message} Showing saved results for {first} and {second}, {previous['label']}.")
+        st.warning(f"{message} Showing saved results for {join_names(previous['symbols'])}, {previous['label']}.")
         saved_choice = dict(choice)
         for key in ("symbols", "label", "weights", "portfolio"):
             saved_choice[key] = previous[key]
@@ -292,8 +305,8 @@ def show_downloads(data, choice, results):
     st.subheader("Downloads")
     st.caption("Returns and drawdowns in CSV files use decimals: 0.05 means 5%. "
                "Values include historical exchange rates and exclude taxes and trading costs.")
-    first, second = choice["symbols"]
-    filename = (f"adasa_{first.lower()}_{second.lower()}_{choice['currency'].lower()}_"
+    tickers = "_".join(symbol.lower() for symbol in choice["symbols"])
+    filename = (f"adasa_{tickers}_{choice['currency'].lower()}_"
                 f"{data.index[0].date()}_{data.index[-1].date()}")
     st.download_button("Summary CSV", summary_csv, f"{filename}_summary.csv",
                        mime="text/csv", on_click="ignore")
@@ -309,7 +322,7 @@ def show_method_notes(data):
             st.markdown(f"**{label}**: {description}")
         st.markdown(
             "Prices are adjusted for dividends and splits. Comparisons use dates with prices "
-            "for both investments. Monthly returns use the last available price each month."
+            "for every investment. Monthly returns use the last available price each month."
         )
         st.markdown(
             "Each investment starts with the full starting amount. The portfolio splits it "

@@ -70,7 +70,9 @@ def apply_theme(mode):
     [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Down"]),
     [data-testid="stMetricDelta"]:has([data-testid="stMetricDeltaIcon-Down"]) p {{color: {theme['down']};}}
     [data-testid="stSelectbox"] [role="group"],
-    [data-testid="stSelectbox"] [role="group"] button {{
+    [data-testid="stSelectbox"] [role="group"] button,
+    [data-testid="stMultiSelect"] .react-aria-ComboBox > [role="group"],
+    [data-testid="stMultiSelect"] .react-aria-ComboBox > [role="group"] > button {{
         background: {theme['panel']}; color: {theme['text']}; border-color: {theme['border']};
     }}
     [data-variant="segmented_control"]:not([data-selected]) {{
@@ -110,9 +112,17 @@ def apply_theme(mode):
     </style>""", unsafe_allow_html=True)
 
 
+def join_names(names):
+    """SPY, GLD and QQQ"""
+    names = list(names)
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def comparison_header(symbols, data, amount, weights=None):
     prefix = currency_prefix(data.attrs.get("currency", "GBP"))
-    st.subheader(" and ".join(symbols))
+    st.subheader(join_names(symbols))
     start, end = data.index[0], data.index[-1]
     labels = [f"{start:%d %b %Y} to {end:%d %b %Y}",
               f"{prefix}{amount:,.2f} to start"]
@@ -232,4 +242,4 @@ def coverage_note(data):
         st.caption(f"{excluded} dates were left out because one investment had no closing price. "
                    "Prices are compared by local trading date; exchanges may close at different times.")
     else:
-        st.caption("Both investments have prices for every date shown.")
+        st.caption("Every investment has prices for every date shown.")

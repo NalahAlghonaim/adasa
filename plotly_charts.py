@@ -5,6 +5,9 @@ from chart_style import CHART_THEMES
 from currency import currency_prefix
 
 
+DASHES = ["solid", "dash", "dashdot", "longdash", "longdashdot"]
+
+
 def build_comparison_chart(growth, drawdowns, amount, mode="light", currency="GBP"):
     prefix = currency_prefix(currency)
     theme = CHART_THEMES[mode]
@@ -17,7 +20,7 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light", currency="GB
         portfolio = symbol == "Portfolio"
         line = dict(
             color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
-            dash="dot" if portfolio else ("solid" if index % 2 == 0 else "dash"),
+            dash="dot" if portfolio else DASHES[index % len(DASHES)],
             width=3 if portfolio else 2,
         )
         fig.add_trace(go.Scatter(
@@ -68,7 +71,7 @@ def build_return_distribution(returns, mode="light"):
     theme = CHART_THEMES[mode]
     fig = go.Figure()
     for index, symbol in enumerate(returns.columns):
-        color = theme["text"] if symbol == "Portfolio" else theme["lines"][index % 2]
+        color = theme["text"] if symbol == "Portfolio" else theme["lines"][index % len(theme["lines"])]
         fig.add_trace(go.Histogram(
             x=returns[symbol], name=symbol, histnorm="percent", nbinsx=30,
             bingroup="returns", opacity=0.55, marker_color=color,
@@ -95,8 +98,8 @@ def build_contribution_chart(values, invested, mode="light", currency="GBP"):
         portfolio = symbol == "Portfolio"
         fig.add_trace(go.Scatter(
             x=values.index, y=values[symbol], name=symbol, mode="lines",
-            line=dict(color=theme["text"] if portfolio else theme["lines"][index % 2],
-                      dash="dot" if portfolio else ("solid" if index % 2 == 0 else "dash")),
+            line=dict(color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
+                      dash="dot" if portfolio else DASHES[index % len(DASHES)]),
             hovertemplate=prefix + "%{y:,.2f}<extra>%{fullData.name}</extra>",
         ))
     fig.add_trace(go.Scatter(

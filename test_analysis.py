@@ -3,7 +3,7 @@ from unittest.mock import patch, Mock
 
 import pandas as pd
 
-from analysis import calculate_metrics, load_comparison, load_prices
+from analysis import calculate_metrics, calculate_portfolio, load_comparison, load_prices
 from market_data import TiingoProvider
 
 
@@ -36,6 +36,16 @@ class AnalysisTests(unittest.TestCase):
                        [1., float("inf"), 3.]):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 calculate_metrics(pd.Series(values))
+
+    def test_three_investment_portfolio(self):
+        data = pd.DataFrame({"A": [100., 110., 120.], "B": [100., 90., 80.], "C": [50., 50., 60.]},
+                            index=pd.date_range("2026-01-01", periods=3))
+        metrics, values, drawdowns = calculate_portfolio(data, {"A": 0.5, "B": 0.25, "C": 0.25}, 100)
+        # 50 in A grows to 60, 25 in B falls to 20, 25 in C grows to 30.
+        self.assertAlmostEqual(values.iloc[-1], 110)
+        self.assertAlmostEqual(metrics["period_return"], 0.10)
+        with self.assertRaises(ValueError):
+            calculate_portfolio(data, {"A": 0.5, "B": 0.5, "C": 0.5}, 100)
 
     @patch("analysis.load_prices")
     def test_comparison_uses_shared_dates(self, load):

@@ -8,6 +8,9 @@ from streamlit.testing.v1 import AppTest
 from currency import DEFAULT_CURRENCIES
 from market_data import MarketDataUnavailable
 
+SPY, GOLD, QQQ = "SPY · SPDR S&P 500 ETF", "GLD · SPDR Gold Shares", "QQQ · Invesco QQQ"
+VTI, BOND, APPLE = "VTI · Vanguard Total Stock Market ETF", "BND · Vanguard Total Bond Market ETF", "AAPL · Apple"
+
 
 class BrowserTests(unittest.TestCase):
     def setUp(self):
@@ -45,21 +48,41 @@ class BrowserTests(unittest.TestCase):
         app.radio(key="appearance").set_value("dark").run()
         self.assertEqual(self.mock_load.call_count, 1)
         app.radio(key="period").set_value("5y").run()
-        app.selectbox(key="first_investment").set_value("AAPL · Apple").run()
+        app.multiselect(key="investments").set_value([APPLE, GOLD]).run()
         self.assertFalse(app.exception)
         self.assertIn("AAPL", app.subheader[0].value)
         self.assertEqual(app.metric[0].value, "£1,050.00")
 
-    def test_duplicate_selection(self):
+    def test_one_investment_is_not_enough(self):
         app = self.app.run()
-        app.selectbox(key="second_investment").set_value("SPY · SPDR S&P 500 ETF").run()
+        app.multiselect(key="investments").set_value([SPY]).run()
         self.assertFalse(app.exception)
-        self.assertEqual(app.info[0].value, "Choose two different investments.")
+        self.assertEqual(app.info[0].value, "Choose 2 to 5 investments to compare.")
+
+    def test_three_and_five_investments(self):
+        app = self.app.run()
+        app.multiselect(key="investments").set_value([SPY, GOLD, QQQ]).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.subheader[0].value, "SPY, GLD and QQQ")
+        app.multiselect(key="investments").set_value([SPY, GOLD, QQQ, VTI, BOND]).run()
+        self.assertFalse(app.exception)
+        self.assertEqual([metric.label for metric in app.metric[:5]], ["SPY", "GLD", "QQQ", "VTI", "BND"])
+
+    def test_portfolio_weights_must_add_up(self):
+        app = self.app.run()
+        app.multiselect(key="investments").set_value([SPY, GOLD, QQQ]).run()
+        app.checkbox(key="include_portfolio").check().run()
+        self.assertEqual([app.number_input(key=f"weight_{symbol}").value for symbol in ("SPY", "GLD", "QQQ")],
+                         [34, 33, 33])
+        self.assertEqual(app.metric[3].label, "Portfolio")
+        app.number_input(key="weight_SPY").set_value(50).run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.info[0].value, "Portfolio weights must add up to 100%. They add up to 116%.")
 
     def test_failed_download_retains_previous_comparison(self):
         app = self.app.run()
         self.mock_load.side_effect = ValueError("Example download failure")
-        app.selectbox(key="first_investment").set_value("AAPL · Apple").run()
+        app.multiselect(key="investments").set_value([APPLE, GOLD]).run()
         self.assertFalse(app.exception)
         self.assertIn("SPY and GLD", app.warning[0].value)
         self.assertEqual(app.subheader[0].value, "SPY and GLD")
