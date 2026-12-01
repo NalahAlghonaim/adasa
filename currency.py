@@ -50,6 +50,7 @@ def exchange_rates(base, quote, start, end):
 
 def convert_prices(data, currency, rate_loader=exchange_rates):
     origins = data.attrs.get("currencies", {})
+    data = drop_dates_before_rates(data, currency, rate_loader)
     converted = data.copy()
     rate_table = pd.DataFrame(index=data.index)
     rate_dates = pd.DataFrame(index=data.index)
@@ -80,6 +81,21 @@ def convert_prices(data, currency, rate_loader=exchange_rates):
                            fx_rates=rate_table.to_dict("list"),
                            fx_dates=rate_dates.map(lambda value: value.date().isoformat()).to_dict("list"))
     return converted
+
+
+def drop_dates_before_rates(data, currency, rate_loader):
+    """Exchange rate history starts in 1999, so a long period loses the dates before the first rate."""
+    first_rate = None
+    for base in set(data.attrs.get("currencies", {}).values()):
+        if base and base != currency:
+            rates = rate_loader(base, currency, data.index[0].date(), data.index[-1].date())
+            if not rates.empty and (first_rate is None or rates.index[0] > first_rate):
+                first_rate = rates.index[0]
+    if first_rate is None or data.index[0] >= first_rate:
+        return data
+    trimmed = data[data.index >= first_rate].copy()
+    trimmed.attrs = dict(data.attrs, fx_start=first_rate.date().isoformat())
+    return trimmed
 
 
 def fx_history_frame(data):

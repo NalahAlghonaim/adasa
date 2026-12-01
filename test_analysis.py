@@ -4,6 +4,7 @@ from unittest.mock import patch, Mock
 import pandas as pd
 
 from analysis import calculate_metrics, calculate_portfolio, load_comparison, load_prices
+from currency import convert_prices
 from market_data import TiingoProvider
 
 
@@ -46,6 +47,16 @@ class AnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(metrics["period_return"], 0.10)
         with self.assertRaises(ValueError):
             calculate_portfolio(data, {"A": 0.5, "B": 0.5, "C": 0.5}, 100)
+
+    def test_dates_before_exchange_rates_are_left_out(self):
+        data = pd.DataFrame({"SPY": [100., 101., 102., 103., 104.]},
+                            index=pd.date_range("1998-12-30", periods=5))
+        data.attrs["currencies"] = {"SPY": "USD"}
+        rates = pd.Series(0.5, index=pd.date_range("1999-01-01", "1999-01-03"))
+        converted = convert_prices(data, "GBP", lambda *args: rates)
+        self.assertEqual(converted.index[0], pd.Timestamp("1999-01-01"))
+        self.assertEqual(list(converted["SPY"]), [51., 51.5, 52.])
+        self.assertEqual(converted.attrs["fx_start"], "1999-01-01")
 
     @patch("analysis.load_prices")
     def test_comparison_uses_shared_dates(self, load):

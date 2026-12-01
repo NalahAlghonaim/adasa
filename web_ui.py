@@ -79,8 +79,11 @@ def apply_theme(mode):
         background: {theme['panel']}; border-color: {theme['border']};
     }}
     [data-testid="stRadioOption"]:not([data-selected]) > div > div:first-child,
-    [data-testid="stCheckbox"] label:not([data-selected]) > div:first-of-type {{
+    [data-testid="stCheckbox"] label:not([data-selected]):not(:has([role="switch"])) > div:first-of-type {{
         background: {theme['panel']}; border-color: {theme['reference']};
+    }}
+    [data-testid="stCheckbox"] label:not([data-selected]):has([role="switch"]) > div:first-of-type {{
+        background: {theme['border']};
     }}
     [data-testid="stExpander"] details {{border-color: {theme['border']};}}
     [data-testid="stExpander"] summary,
@@ -134,14 +137,17 @@ def comparison_header(symbols, data, amount, weights=None):
         st.caption("Short period: risk figures may vary.")
 
 
-def overview_cards(symbols, growth, metrics, names, currency="GBP"):
+def overview_cards(symbols, growth, metrics, names, currency="GBP", annual_returns=None):
     prefix = currency_prefix(currency)
+    annual_returns = annual_returns or {}
     for column, symbol in zip(st.columns(len(symbols)), symbols):
         with column:
             result = metrics[symbol]
             st.metric(symbol, f"{prefix}{growth[symbol].iloc[-1]:,.2f}",
                       f"{result['period_return']:+.2%}",
                       help=METRIC_HELP["Return"])
+            if annual_returns.get(symbol) is not None:
+                st.caption(f"{annual_returns[symbol]:+.2%} a year")
             st.caption("Combined investments" if symbol == "Portfolio" else names.get(symbol, symbol))
     st.caption("Ending value · starting amount only")
 
@@ -246,7 +252,10 @@ def coverage_note(data):
                  "Dates used": len(data)} for symbol, count in counts.items()]
         show_table(pd.DataFrame(rows).set_index("Investment"))
     if excluded:
-        st.caption(f"{excluded} dates were left out because one investment had no closing price. "
+        st.caption(f"{excluded} dates were left out because not every investment had a price, "
+                   "for example before a fund started. "
                    "Prices are compared by local trading date; exchanges may close at different times.")
     else:
         st.caption("Every investment has prices for every date shown.")
+    if data.attrs.get("fx_start"):
+        st.caption(f"Exchange rates start on {data.attrs['fx_start']}, so earlier prices were left out.")

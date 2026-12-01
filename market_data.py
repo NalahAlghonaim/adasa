@@ -13,6 +13,7 @@ US_EXCHANGES = {"NYSE", "NASDAQ", "NYSE ARCA", "NYSE MKT", "NYSE AMERICAN",
                 "AMEX", "ARCA", "BATS", "CBOE BZX", "PINK", "OTC", "OTCBB"}
 PERIODS = {"3mo": pd.DateOffset(months=3), "6mo": pd.DateOffset(months=6),
            "1y": pd.DateOffset(years=1), "5y": pd.DateOffset(years=5)}
+EARLIEST_DATE = date(1970, 1, 1)
 
 
 class MarketDataUnavailable(ValueError):
@@ -52,10 +53,13 @@ class TiingoProvider:
 
     def load_prices(self, symbol, period="1y", start=None, end=None):
         if start is None and end is None:
-            if period not in PERIODS:
-                raise ValueError("Choose a supported period.")
             end = date.today()
-            start = (pd.Timestamp(end) - PERIODS[period]).date()
+            if period == "max":
+                start = EARLIEST_DATE
+            elif period in PERIODS:
+                start = (pd.Timestamp(end) - PERIODS[period]).date()
+            else:
+                raise ValueError("Choose a supported period.")
         if start is None or end is None or start >= end:
             raise ValueError("Choose an end date after the start date.")
         path = quote(symbol, safe="")

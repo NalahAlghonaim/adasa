@@ -46,7 +46,7 @@ class BrowserTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(self.mock_load.call_count, 1)
         app.number_input(key="starting_amount").set_value(1000.).run()
-        app.radio(key="appearance").set_value("dark").run()
+        app.toggle(key="dark_mode").set_value(True).run()
         self.assertEqual(self.mock_load.call_count, 1)
         app.radio(key="period").set_value("5y").run()
         app.multiselect(key="investments").set_value([APPLE, GOLD]).run()
@@ -136,6 +136,41 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(benchmark_text(benchmark, portfolio, "GLD"),
                          "The portfolio returned 3.00 percentage points more than GLD, "
                          "with higher volatility and a larger biggest fall.")
+
+    def test_link_sets_starting_choices(self):
+        self.app.query_params.update(tickers="qqq,VTI,BND", period="5y", currency="usd")
+        app = self.app.run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.subheader[0].value, "QQQ, VTI and BND")
+        self.assertEqual(app.radio(key="period").value, "5y")
+        self.assertEqual(app.selectbox(key="display_currency").value, "USD")
+
+    def test_bad_link_uses_defaults(self):
+        self.app.query_params.update(tickers="SPY", period="10y", currency="XYZ")
+        app = self.app.run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.subheader[0].value, "SPY and GLD")
+        self.assertEqual(app.radio(key="period").value, "1y")
+        self.assertEqual(app.selectbox(key="display_currency").value, "GBP")
+
+    def test_link_follows_choices(self):
+        app = self.app.run()
+        self.assertEqual(app.query_params["tickers"], "SPY,GLD")
+        app.radio(key="period").set_value("max").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.query_params["period"], "max")
+        self.assertEqual(self.mock_load.call_args.args[1], "max")
+
+    def test_cards_show_annualised_return(self):
+        def two_years(symbols, period, start=None, end=None, provider=None):
+            data = self.prices(symbols, period)
+            data.index = pd.to_datetime(["2024-01-02", "2025-01-02", "2026-01-02"])
+            return data
+        self.mock_load.side_effect = two_years
+        app = self.app.run()
+        self.assertFalse(app.exception)
+        # 100 to 105 over two years is about 2.47% a year.
+        self.assertTrue(any(item.value == "+2.47% a year" for item in app.caption))
 
     def test_missing_key_shows_message(self):
         self.mocks[0].side_effect = MarketDataUnavailable("Price data is not configured yet.")

@@ -11,7 +11,8 @@ from web_ui import benchmark_summary, join_names, show_table, apply_theme, compa
 from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution
 
 
-PERIOD_LABELS = {"3mo": "3 months", "6mo": "6 months", "1y": "1 year", "5y": "5 years", "custom": "Custom"}
+PERIOD_LABELS = {"3mo": "3 months", "6mo": "6 months", "1y": "1 year", "5y": "5 years",
+                 "max": "Max", "custom": "Custom"}
 
 
 @st.cache_data(ttl=3600, max_entries=100, show_spinner=False)
@@ -56,8 +57,7 @@ def choose_investments(names):
         else:
             st.caption("No matches. You can type a ticker into the investments box.")
     options = [f"{symbol} · {label}" for symbol, label in names.items()]
-    defaults = [option for option in options if option.split(" · ")[0] in ("SPY", "GLD")]
-    chosen = st.multiselect("Investments", options, default=defaults, max_selections=5,
+    chosen = st.multiselect("Investments", options, max_selections=5,
                             accept_new_options=True, key="investments",
                             placeholder="Choose 2 to 5 investments")
     symbols = [value.split(" · ", 1)[0].strip().upper() for value in chosen if value.strip()]
@@ -74,8 +74,44 @@ def choose_currency():
         currencies = DEFAULT_CURRENCIES
         st.caption("Currency list unavailable. Showing GBP, SAR and USD.")
     codes = list(dict.fromkeys(["GBP", "SAR", "USD", *sorted(currencies)]))
+    if st.session_state.get("display_currency") not in codes:
+        st.session_state["display_currency"] = "GBP"
     return st.selectbox("Currency", codes, key="display_currency",
                         format_func=lambda code: f"{code} · {currencies.get(code, code)}")
+
+
+def read_link(names):
+    """On first load, take the starting choices from the web address,
+    for example ?tickers=SPY,QQQ&period=5y&currency=USD. Anything missing or invalid uses the default."""
+    if "investments" in st.session_state:
+        return
+    params = st.query_params
+    tickers = [ticker.strip().upper() for ticker in params.get("tickers", "").split(",") if ticker.strip()]
+    tickers = list(dict.fromkeys(tickers))[:5]
+    if len(tickers) < 2:
+        tickers = ["SPY", "GLD"]
+    st.session_state["investments"] = [f"{ticker} · {names[ticker]}" if ticker in names else ticker
+                                       for ticker in tickers]
+    period = params.get("period", "1y")
+    st.session_state["period"] = period if period in PERIOD_LABELS else "1y"
+    st.session_state["display_currency"] = params.get("currency", "GBP").upper()
+    today = date.today()
+    st.session_state["start_date"] = today - timedelta(days=365)
+    st.session_state["end_date"] = today
+    try:
+        st.session_state["start_date"] = date.fromisoformat(params.get("start", ""))
+        st.session_state["end_date"] = date.fromisoformat(params.get("end", ""))
+    except ValueError:
+        pass
+
+
+def write_link(choice):
+    """Keep the web address in step with the choices, so copying it shares this comparison."""
+    link = {"tickers": ",".join(choice["symbols"]), "period": choice["period"],
+            "currency": choice["currency"]}
+    if choice["period"] == "custom":
+        link.update(start=choice["start"].isoformat(), end=choice["end"].isoformat())
+    st.query_params.from_dict(link)
 
 
 def equal_weights(symbols):
@@ -85,11 +121,11 @@ def equal_weights(symbols):
 
 
 def choose_weights(symbols):
-    st.caption("Starting weights")
     weights = {}
-    for symbol, default in equal_weights(symbols).items():
-        weights[symbol] = st.number_input(f"{symbol} (%)", min_value=0, max_value=100,
-                                          value=default, step=5, key=f"weight_{symbol}")
+    with st.expander("Starting weights"):
+        for symbol, default in equal_weights(symbols).items():
+            weights[symbol] = st.number_input(f"{symbol} (%)", min_value=0, max_value=100,
+                                              value=default, step=5, key=f"weight_{symbol}")
     st.caption(f"Total: {sum(weights.values())}%")
     return weights
 
@@ -97,26 +133,27 @@ def choose_weights(symbols):
 def sidebar_controls(names):
     """Show the sidebar and return the user's choices, or None if something is missing."""
     with st.sidebar:
-        st.header("Comparison")
+        st.subheader("1. Investments")
         symbols = choose_investments(names)
         if symbols is None:
             st.info("Choose 2 to 5 investments to compare.")
             return None
-        period = st.radio("Period", list(PERIOD_LABELS), index=2, horizontal=True,
+        st.subheader("2. Period and money")
+        period = st.radio("Period", list(PERIOD_LABELS), horizontal=True,
                           key="period", format_func=PERIOD_LABELS.get)
         start = end = None
         if period == "custom":
-            today = date.today()
-            start = st.date_input("Start date", today - timedelta(days=365),
-                                  min_value=date(1970, 1, 1), max_value=today)
-            end = st.date_input("End date", today,
-                                min_value=date(1970, 1, 1), max_value=today)
+            start = st.date_input("Start date", min_value=date(1970, 1, 1), max_value=date.today(),
+                                  key="start_date")
+            end = st.date_input("End date", min_value=date(1970, 1, 1), max_value=date.today(),
+                                key="end_date")
         currency = choose_currency()
         if currency is None:
             st.info("Choose a currency.")
             return None
         amount = st.number_input(f"Starting amount ({currency})", key="starting_amount", min_value=0.01,
                                  value=100.0, step=100.0, format="%.2f")
+        st.subheader("3. Portfolio")
         include_portfolio = st.checkbox("Include a portfolio", key="include_portfolio")
         weights = choose_weights(symbols) if include_portfolio else equal_weights(symbols)
         benchmark = None
@@ -308,6 +345,7 @@ def show_downloads(data, choice, results):
     daily_csv = pd.concat(daily_frames, ignore_index=True).to_csv(index=False).encode("utf-8")
 
     data_preview(data)
+    st.caption("The page address saves your investments, period and currency. Copy it to share this comparison.")
     st.subheader("Downloads")
     st.caption("Returns and drawdowns in CSV files use decimals: 0.05 means 5%. "
                "Values include historical exchange rates and exclude taxes and trading costs.")
@@ -357,7 +395,8 @@ def show_method_notes(data):
 
 def main():
     st.set_page_config(page_title="Adasa", layout="wide")
-    mode = st.radio("Appearance", ["light", "dark"], horizontal=True, key="appearance")
+    # The switch sits at the bottom of the sidebar, but the colours are needed first.
+    mode = "dark" if st.session_state.get("dark_mode") else "light"
     apply_theme(mode)
     st.title("Adasa")
     st.caption("Compare investments")
@@ -369,15 +408,20 @@ def main():
         return
 
     names = st.session_state.setdefault("investment_names", dict(INVESTMENTS))
+    read_link(names)
     choice = sidebar_controls(names)
+    refresh_area = st.sidebar.container()
+    st.sidebar.divider()
+    st.sidebar.toggle("Dark mode", key="dark_mode")
     if choice is None:
         return
+    write_link(choice)
     problem = check_choices(choice)
     if problem:
         st.info(problem)
         return
 
-    if st.sidebar.button("Refresh prices"):
+    if refresh_area.button("Refresh prices"):
         get_local_prices.clear()
         get_prices.clear()
         get_exchange_rates.clear()
@@ -390,7 +434,8 @@ def main():
 
     comparison_header(choice["symbols"], data, choice["amount"],
                       choice["weights"] if choice["portfolio"] else None)
-    overview_cards(results["symbols"], results["growth"], results["metrics"], names, choice["currency"])
+    overview_cards(results["symbols"], results["growth"], results["metrics"], names, choice["currency"],
+                   results["annual_returns"])
     if choice["portfolio"]:
         benchmark_summary(results["metrics"], choice["benchmark"])
     overview, contributions, returns_tab, details = st.tabs(
