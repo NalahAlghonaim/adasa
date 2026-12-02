@@ -3,9 +3,10 @@ from unittest.mock import patch, Mock
 
 import pandas as pd
 
-from analysis import calculate_metrics, calculate_portfolio, load_comparison, load_prices
+from analysis import rolling_returns, analyse_daily_returns, annualised_return, contribution_history, calculate_metrics, calculate_portfolio, load_comparison, load_prices
 from currency import convert_prices
 from market_data import TiingoProvider
+from scenario import savings_scenario
 
 
 class AnalysisTests(unittest.TestCase):
@@ -57,6 +58,40 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(converted.index[0], pd.Timestamp("1999-01-01"))
         self.assertEqual(list(converted["SPY"]), [51., 51.5, 52.])
         self.assertEqual(converted.attrs["fx_start"], "1999-01-01")
+
+    def test_yearly_return_worked_example(self):
+        # 100 to 121 over 731 days is just under 10% a year.
+        values = pd.Series([100., 110., 121.], index=pd.to_datetime(["2024-01-01", "2025-01-01", "2026-01-01"]))
+        self.assertAlmostEqual(annualised_return(values), 0.10, places=3)
+
+    def test_rolling_return_compares_with_a_year_earlier(self):
+        dates = pd.to_datetime(["2024-01-02", "2024-07-01", "2025-01-02", "2025-07-01"])
+        result = rolling_returns(pd.DataFrame({"A": [100., 120., 110., 180.]}, index=dates))
+        self.assertEqual(list(result.index), list(dates[2:]))
+        self.assertAlmostEqual(result["A"].iloc[0], 0.10)
+        self.assertAlmostEqual(result["A"].iloc[1], 0.50)
+
+    def test_monthly_deposit_worked_example(self):
+        data = pd.DataFrame({"A": [100., 200., 200.]}, index=pd.to_datetime(["2026-01-05", "2026-02-02", "2026-02-03"]))
+        values, invested, _ = contribution_history(data, 100, 100)
+        # 100 buys 1 unit at 100, then 100 buys half a unit at 200: 1.5 units at 200.
+        self.assertAlmostEqual(values["A"].iloc[-1], 300)
+        self.assertEqual(invested.iloc[-1], 200)
+
+    def test_opposite_moves_have_negative_correlation(self):
+        data = pd.DataFrame({"A": [100., 110., 99.], "B": [100., 90., 99.]}, index=pd.date_range("2026-01-01", periods=3))
+        self.assertAlmostEqual(analyse_daily_returns(data)[2].loc["A", "B"], -1)
+
+    def test_savings_scenario_known_cases(self):
+        self.assertAlmostEqual(savings_scenario(1000, 0, 10, 0.05)["Balance"].iloc[-1], 1628.89, places=2)
+        self.assertAlmostEqual(savings_scenario(1000, 100, 10, 0)["Balance"].iloc[-1], 13000)
+        # 1% a month compounds to 12.6825% a year. Standard annuity results for 100 a month over a year.
+        yearly = 1.01 ** 12 - 1
+        self.assertAlmostEqual(savings_scenario(0, 100, 1, yearly)["Balance"].iloc[-1], 1268.25, places=2)
+        self.assertAlmostEqual(savings_scenario(0, 100, 1, yearly, True)["Balance"].iloc[-1], 1280.93, places=2)
+        for values in ((0, 0, 1, 0.05), (-1, 10, 1, 0.05), (100, 0, 0, 0.05), (100, 0, 1, -1)):
+            with self.subTest(values=values), self.assertRaises(ValueError):
+                savings_scenario(*values)
 
     @patch("analysis.load_prices")
     def test_comparison_uses_shared_dates(self, load):

@@ -8,19 +8,24 @@ from currency import currency_prefix
 DASHES = ["solid", "dash", "dashdot", "longdash", "longdashdot"]
 
 
+def line_dash(index, points):
+    """Dashes look messy with many points, so long periods use solid lines."""
+    return "solid" if points > 800 else DASHES[index % len(DASHES)]
+
+
 def build_comparison_chart(growth, drawdowns, amount, mode="light", currency="GBP"):
     prefix = currency_prefix(currency)
     theme = CHART_THEMES[mode]
     fig = make_subplots(
         rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.16,
-        subplot_titles=(f"Growth of {prefix}{amount:,.2f} in each investment",
+        subplot_titles=(f"Growth of {prefix}{amount:,.2f}",
                         "Decline from previous peak"),
     )
     for index, symbol in enumerate(growth.columns):
         portfolio = symbol == "Portfolio"
         line = dict(
             color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
-            dash="dot" if portfolio else DASHES[index % len(DASHES)],
+            dash="dot" if portfolio else line_dash(index, len(growth)),
             width=3 if portfolio else 2,
         )
         fig.add_trace(go.Scatter(
@@ -57,8 +62,8 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light", currency="GB
                         str(growth.index[-1]), len(growth), amount, currency)),
         paper_bgcolor=theme["background"], plot_bgcolor=theme["background"],
         font=dict(color=theme["text"], size=13),
-        margin=dict(l=65, r=20, t=80, b=45),
-        legend=dict(orientation="h", y=1.12, x=0,
+        margin=dict(l=65, r=20, t=50, b=45),
+        legend=dict(orientation="h", y=-0.16, yanchor="top", x=0,
                     groupclick="togglegroup", bgcolor=theme["background"]),
         modebar=dict(bgcolor=theme["background"], color=theme["reference"],
                      activecolor=theme["text"]),
@@ -99,7 +104,7 @@ def build_contribution_chart(values, invested, mode="light", currency="GBP"):
         fig.add_trace(go.Scatter(
             x=values.index, y=values[symbol], name=symbol, mode="lines",
             line=dict(color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
-                      dash="dot" if portfolio else DASHES[index % len(DASHES)]),
+                      dash="dot" if portfolio else line_dash(index, len(values))),
             hovertemplate=prefix + "%{y:,.2f}<extra>%{fullData.name}</extra>",
         ))
     fig.add_trace(go.Scatter(
@@ -114,6 +119,30 @@ def build_contribution_chart(values, invested, mode="light", currency="GBP"):
         legend=dict(orientation="h", y=1.15),
         xaxis=dict(title="Date", gridcolor=theme["grid"]),
         yaxis=dict(title=f"Value ({currency})", tickprefix=prefix, gridcolor=theme["grid"]),
+    )
+    fig.update_yaxes(automargin=True, title_standoff=10)
+    return fig
+
+
+def build_rolling_chart(rolling, mode="light"):
+    theme = CHART_THEMES[mode]
+    fig = go.Figure()
+    for index, symbol in enumerate(rolling.columns):
+        portfolio = symbol == "Portfolio"
+        fig.add_trace(go.Scatter(
+            x=rolling.index, y=rolling[symbol], name=symbol, mode="lines",
+            line=dict(color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
+                      dash="dot" if portfolio else line_dash(index, len(rolling))),
+            hovertemplate="%{y:+.2%}<extra>%{fullData.name}</extra>",
+        ))
+    fig.add_hline(y=0, line_color=theme["reference"])
+    fig.update_layout(
+        template="none", height=350, hovermode="x unified",
+        paper_bgcolor=theme["background"], plot_bgcolor=theme["background"],
+        font=dict(color=theme["text"]), margin=dict(l=60, r=20, t=40, b=45),
+        legend=dict(orientation="h", y=1.15),
+        xaxis=dict(gridcolor=theme["grid"]),
+        yaxis=dict(title="Return over one year", tickformat=".0%", gridcolor=theme["grid"]),
     )
     fig.update_yaxes(automargin=True, title_standoff=10)
     return fig

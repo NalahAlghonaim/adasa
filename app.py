@@ -6,9 +6,10 @@ import streamlit as st
 from market_data import get_data_provider as get_provider, MarketDataUnavailable
 from currency import DEFAULT_CURRENCIES, available_currencies, exchange_rates, convert_prices, currency_prefix, fx_history_frame
 
-from analysis import contribution_export_frame, contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison
-from web_ui import benchmark_summary, join_names, show_table, apply_theme, comparison_header, overview_cards, METRIC_HELP, metric_table, monthly_view, contribution_cards, data_preview
-from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution
+from analysis import contribution_export_frame, contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison, rolling_returns
+from web_ui import explain, headline_text, benchmark_summary, join_names, show_table, apply_theme, comparison_header, overview_cards, metric_table, monthly_view, contribution_cards, data_preview
+from scenario import savings_scenario
+from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution, build_rolling_chart
 
 
 PERIOD_LABELS = {"3mo": "3 months", "6mo": "6 months", "1y": "1 year", "5y": "5 years",
@@ -77,6 +78,7 @@ def choose_currency():
     if st.session_state.get("display_currency") not in codes:
         st.session_state["display_currency"] = "GBP"
     return st.selectbox("Currency", codes, key="display_currency",
+                        help="Prices are converted with the exchange rate from each date.",
                         format_func=lambda code: f"{code} · {currencies.get(code, code)}")
 
 
@@ -95,6 +97,11 @@ def read_link(names):
     period = params.get("period", "1y")
     st.session_state["period"] = period if period in PERIOD_LABELS else "1y"
     st.session_state["display_currency"] = params.get("currency", "GBP").upper()
+    try:
+        amount = float(params.get("amount", "100"))
+    except ValueError:
+        amount = 100.0
+    st.session_state["starting_amount"] = amount if isfinite(amount) and 0.01 <= amount <= 1e12 else 100.0
     today = date.today()
     st.session_state["start_date"] = today - timedelta(days=365)
     st.session_state["end_date"] = today
@@ -108,7 +115,7 @@ def read_link(names):
 def write_link(choice):
     """Keep the web address in step with the choices, so copying it shares this comparison."""
     link = {"tickers": ",".join(choice["symbols"]), "period": choice["period"],
-            "currency": choice["currency"]}
+            "currency": choice["currency"], "amount": f"{choice['amount']:.2f}"}
     if choice["period"] == "custom":
         link.update(start=choice["start"].isoformat(), end=choice["end"].isoformat())
     st.query_params.from_dict(link)
@@ -140,6 +147,7 @@ def sidebar_controls(names):
             return None
         st.subheader("2. Period and money")
         period = st.radio("Period", list(PERIOD_LABELS), horizontal=True,
+                          help="Max uses every date the investments share.",
                           key="period", format_func=PERIOD_LABELS.get)
         start = end = None
         if period == "custom":
@@ -152,13 +160,15 @@ def sidebar_controls(names):
             st.info("Choose a currency.")
             return None
         amount = st.number_input(f"Starting amount ({currency})", key="starting_amount", min_value=0.01,
-                                 value=100.0, step=100.0, format="%.2f")
+                                 step=100.0, format="%.2f")
         st.subheader("3. Portfolio")
-        include_portfolio = st.checkbox("Include a portfolio", key="include_portfolio")
+        include_portfolio = st.checkbox("Include a portfolio", key="include_portfolio",
+                                        help="Splits the starting amount between your investments.")
         weights = choose_weights(symbols) if include_portfolio else equal_weights(symbols)
         benchmark = None
         if include_portfolio:
             benchmark = st.selectbox("Compare with", symbols, key="benchmark",
+                                     help="The portfolio is measured against this investment.",
                                      index=symbols.index("SPY") if "SPY" in symbols else 0)
     return {
         "symbols": symbols, "period": period, "start": start, "end": end,
@@ -245,6 +255,9 @@ def show_overview(data, choice, results, mode):
                     config={"displaylogo": False, "responsive": True,
                             "doubleClick": "reset", "scrollZoom": False,
                             "toImageButtonOptions": {"filename": "adasa_comparison", "scale": 2}})
+    explain("**Growth** shows what your starting amount became in each investment.",
+            "**Decline from previous peak** shows how far each one was below its highest value so far.",
+            "Hover for values, drag to zoom, double click to reset. Click a name in the legend to hide it.")
     metric_table(results["symbols"], results["metrics"], results["annual_returns"])
     if choice["portfolio"]:
         prefix = currency_prefix(currency)
@@ -271,6 +284,9 @@ def show_contributions(data, choice, mode):
         return
     st.plotly_chart(build_contribution_chart(values, invested, mode, currency),
                     theme=None, width="stretch", config={"displaylogo": False})
+    explain("Deposits are added at the close of the first shared trading date of each following month.",
+            "Each investment receives the full deposit. The portfolio splits it by your weights.",
+            "**Investment gain** is the ending value minus all deposits.")
     contribution_cards(values, invested, currency)
     summary = pd.DataFrame({
         f"Money invested ({currency})": invested.iloc[-1],
@@ -287,6 +303,15 @@ def show_contributions(data, choice, mode):
 
 def show_returns(choice, results, mode):
     monthly_view(results["growth"], mode, choice["currency"])
+    with st.expander("One-year returns over time"):
+        rolling = rolling_returns(results["growth"])
+        if rolling.empty:
+            st.info("Choose a period longer than a year to see this.")
+        else:
+            st.caption("Each point is the return over the year before that date. "
+                       "It shows how steady each investment was.")
+            st.plotly_chart(build_rolling_chart(rolling, mode), theme=None, width="stretch",
+                            config={"displaylogo": False}, key="rolling_chart")
     with st.expander("Daily returns"):
         daily_rows = []
         for symbol in results["symbols"]:
@@ -345,7 +370,7 @@ def show_downloads(data, choice, results):
     daily_csv = pd.concat(daily_frames, ignore_index=True).to_csv(index=False).encode("utf-8")
 
     data_preview(data)
-    st.caption("The page address saves your investments, period and currency. Copy it to share this comparison.")
+    st.caption("The page address saves your investments, period, currency and starting amount. Copy it to share this comparison.")
     st.subheader("Downloads")
     st.caption("Returns and drawdowns in CSV files use decimals: 0.05 means 5%. "
                "Values include historical exchange rates and exclude taxes and trading costs.")
@@ -360,10 +385,39 @@ def show_downloads(data, choice, results):
                        f"{filename}_exchange_rates.csv", mime="text/csv", on_click="ignore")
 
 
+def show_calculator(currency, mode):
+    st.subheader("Savings calculator")
+    st.caption("See how savings could grow at a return you choose. This is an example, not a forecast.")
+    left, right = st.columns(2)
+    starting = left.number_input(f"Starting savings ({currency})", min_value=0.0, value=1000.0, step=100.0,
+                                 key="calculator_start")
+    monthly = right.number_input(f"Monthly saving ({currency})", min_value=0.0, value=100.0, step=50.0,
+                                 key="calculator_monthly")
+    years = left.number_input("Years", min_value=1, max_value=60, value=10, key="calculator_years")
+    rate = right.number_input("Yearly return (%)", min_value=-50.0, max_value=50.0, value=5.0, step=0.5,
+                              key="calculator_rate")
+    timing = st.radio("Add money at the", ["End of each month", "Start of each month"], horizontal=True,
+                      key="calculator_timing")
+    try:
+        table = savings_scenario(starting, monthly, int(years), rate / 100, timing.startswith("Start"))
+    except ValueError as error:
+        st.info(str(error))
+        return
+    prefix = currency_prefix(currency)
+    for column, label in zip(st.columns(3), ["Balance", "Paid in", "Growth"]):
+        column.metric(label, f"{prefix}{table[label].iloc[-1]:,.2f}")
+    fig = build_contribution_chart(table[["Balance"]], table["Paid in"], mode, currency)
+    fig.update_xaxes(title_text="Years")
+    st.plotly_chart(fig, theme=None, width="stretch", config={"displaylogo": False}, key="calculator_chart")
+    explain("The yearly return is spread evenly, using the monthly rate that compounds to it over 12 months.",
+            "Real returns change from year to year. Taxes, fees and inflation are not included.")
+    yearly = table.iloc[::12].copy()
+    yearly.index = yearly.index.astype(int)
+    show_table(yearly.style.format(prefix + "{:,.2f}"), height=300)
+
+
 def show_method_notes(data):
     with st.expander("How it works"):
-        for label, description in METRIC_HELP.items():
-            st.markdown(f"**{label}**: {description}")
         st.markdown(
             "Prices are adjusted for dividends and splits. Comparisons use dates with prices "
             "for every investment. Monthly returns use the last available price each month."
@@ -371,15 +425,6 @@ def show_method_notes(data):
         st.markdown(
             "Each investment starts with the full starting amount. The portfolio splits it "
             "by your chosen weights, with no rebalancing."
-        )
-        st.markdown(
-            "Monthly deposits are added at the close of the first shared trading date of each "
-            "following month. Each investment receives the full deposit; the portfolio splits it "
-            "by your weights. Investment gain is the ending value minus all deposits."
-        )
-        st.markdown(
-            "Hover to see values, drag to zoom, and double click to reset. "
-            "Click a legend name to hide or show a line."
         )
         st.markdown(
             "Values include historical exchange rates and exclude taxes and trading costs. "
@@ -434,18 +479,21 @@ def main():
 
     comparison_header(choice["symbols"], data, choice["amount"],
                       choice["weights"] if choice["portfolio"] else None)
+    st.markdown(headline_text(choice["symbols"], results["metrics"]))
     overview_cards(results["symbols"], results["growth"], results["metrics"], names, choice["currency"],
                    results["annual_returns"])
     if choice["portfolio"]:
         benchmark_summary(results["metrics"], choice["benchmark"])
-    overview, contributions, returns_tab, details = st.tabs(
-        ["Overview", "Monthly contributions", "Returns and risk", "Data and downloads"])
+    overview, contributions, returns_tab, calculator, details = st.tabs(
+        ["Overview", "Monthly contributions", "Returns and risk", "Savings calculator", "Data and downloads"])
     with overview:
         show_overview(data, choice, results, mode)
     with contributions:
         show_contributions(data, choice, mode)
     with returns_tab:
         show_returns(choice, results, mode)
+    with calculator:
+        show_calculator(choice["currency"], mode)
     with details:
         show_downloads(data, choice, results)
     st.divider()

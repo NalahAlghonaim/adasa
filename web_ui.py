@@ -95,6 +95,10 @@ def apply_theme(mode):
     [data-testid="stTable"] thead th {{background: {theme['panel']}; color: {theme['reference']};}}
     .block-container {{max-width: 1400px; padding-top: 2rem;}}
     .adasa-intro {{margin: .25rem 0 1.5rem; color: {theme['reference']};}}
+    [data-testid="stPopoverBody"] {{background: {theme['panel']}; color: {theme['text']};}}
+    [data-testid="stPopoverBody"] p {{color: {theme['text']};}}
+    [data-testid="stPopover"] button {{background: {theme['panel']}; border-color: {theme['border']};}}
+    [data-testid="stTooltipIcon"] svg {{color: {theme['reference']}; stroke: {theme['reference']} !important;}}
     .adasa-chip {{
         display: inline-block; padding: .4rem .75rem; margin: 0 .4rem .5rem 0;
         background: {theme['panel']}; border: 1px solid {theme['border']};
@@ -152,6 +156,25 @@ def overview_cards(symbols, growth, metrics, names, currency="GBP", annual_retur
     st.caption("Ending value · starting amount only")
 
 
+def explain(*lines):
+    """A small button that opens a short explanation."""
+    with st.popover("What does this mean?"):
+        for line in lines:
+            st.markdown(line)
+
+
+def explain_metrics(*labels):
+    explain(*(f"**{label}**: {METRIC_HELP[label]}" for label in labels))
+
+
+def headline_text(symbols, metrics):
+    """Name the best and worst investment in one sentence."""
+    best = max(symbols, key=lambda symbol: metrics[symbol]["period_return"])
+    worst = min(symbols, key=lambda symbol: metrics[symbol]["period_return"])
+    return (f"{best} did best over these dates ({metrics[best]['period_return']:+.1%}) "
+            f"and {worst} did worst ({metrics[worst]['period_return']:+.1%}).")
+
+
 def benchmark_text(portfolio, benchmark, name):
     """Describe the portfolio against the benchmark, using the same metrics as the table."""
     difference = portfolio["period_return"] - benchmark["period_return"]
@@ -169,6 +192,7 @@ def benchmark_text(portfolio, benchmark, name):
 def benchmark_summary(metrics, benchmark):
     text = benchmark_text(metrics["Portfolio"], metrics[benchmark], benchmark)
     st.markdown(f'<div class="adasa-summary">{escape(text)}</div>', unsafe_allow_html=True)
+
 
 def show_table(table, height=None):
     """Show a table in the page colours. st.dataframe stays light in dark mode, so tables use st.table."""
@@ -190,6 +214,7 @@ def metric_table(symbols, metrics, annual_returns):
         rows.append(row)
     table = pd.DataFrame(rows).set_index("Investment")
     show_table(table.style.format("{:.2%}", na_rep="Not shown"))
+    explain_metrics(*METRIC_HELP)
 
 
 def monthly_view(growth, mode, currency="GBP"):

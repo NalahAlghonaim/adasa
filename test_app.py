@@ -7,7 +7,7 @@ from streamlit.testing.v1 import AppTest
 
 from currency import DEFAULT_CURRENCIES
 from market_data import MarketDataUnavailable
-from web_ui import benchmark_text
+from web_ui import benchmark_text, headline_text
 
 SPY, GOLD, QQQ = "SPY · SPDR S&P 500 ETF", "GLD · SPDR Gold Shares", "QQQ · Invesco QQQ"
 VTI, BOND, APPLE = "VTI · Vanguard Total Stock Market ETF", "BND · Vanguard Total Bond Market ETF", "AAPL · Apple"
@@ -138,20 +138,22 @@ class BrowserTests(unittest.TestCase):
                          "with higher volatility and a larger biggest fall.")
 
     def test_link_sets_starting_choices(self):
-        self.app.query_params.update(tickers="qqq,VTI,BND", period="5y", currency="usd")
+        self.app.query_params.update(tickers="qqq,VTI,BND", period="5y", currency="usd", amount="250")
         app = self.app.run()
         self.assertFalse(app.exception)
         self.assertEqual(app.subheader[0].value, "QQQ, VTI and BND")
         self.assertEqual(app.radio(key="period").value, "5y")
+        self.assertEqual(app.number_input(key="starting_amount").value, 250)
         self.assertEqual(app.selectbox(key="display_currency").value, "USD")
 
     def test_bad_link_uses_defaults(self):
-        self.app.query_params.update(tickers="SPY", period="10y", currency="XYZ")
+        self.app.query_params.update(tickers="SPY", period="10y", currency="XYZ", amount="nan")
         app = self.app.run()
         self.assertFalse(app.exception)
         self.assertEqual(app.subheader[0].value, "SPY and GLD")
         self.assertEqual(app.radio(key="period").value, "1y")
         self.assertEqual(app.selectbox(key="display_currency").value, "GBP")
+        self.assertEqual(app.number_input(key="starting_amount").value, 100)
 
     def test_link_follows_choices(self):
         app = self.app.run()
@@ -178,6 +180,19 @@ class BrowserTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(app.info[0].value, "Price data is not configured yet.")
         self.mock_load.assert_not_called()
+
+    def test_savings_calculator(self):
+        app = self.app.run()
+        app.number_input(key="calculator_rate").set_value(0.).run()
+        self.assertFalse(app.exception)
+        # 1,000 plus 100 a month for 10 years, with no growth.
+        self.assertIn("£13,000.00", [item.value for item in app.metric])
+
+    def test_headline_text(self):
+        metrics = {"SPY": {"period_return": 0.1}, "GLD": {"period_return": -0.05}}
+        self.assertEqual(headline_text(["SPY", "GLD"], metrics),
+                         "SPY did best over these dates (+10.0%) and GLD did worst (-5.0%).")
+
 
 if __name__ == "__main__":
     unittest.main()

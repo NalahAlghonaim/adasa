@@ -127,6 +127,13 @@ def annualised_return(values):
     return (values.iloc[-1] / values.iloc[0]) ** (365.25 / days) - 1
 
 
+def rolling_returns(values):
+    """Return over the previous year for each date, using the last price on or before the date a year earlier."""
+    year_ago = values.reindex(values.index - pd.DateOffset(years=1), method="ffill")
+    year_ago.index = values.index
+    return (values / year_ago - 1).dropna()
+
+
 def portfolio_allocation(data, weights, amount):
     calculate_portfolio(data, weights, amount)
     starting = pd.Series(weights).reindex(data.columns) * amount
