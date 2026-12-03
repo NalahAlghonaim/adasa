@@ -1,5 +1,6 @@
 from html import escape
-from currency import currency_prefix
+import currency as exchange
+from currency import DEFAULT_CURRENCIES, currency_prefix
 
 import pandas as pd
 import streamlit as st
@@ -93,7 +94,7 @@ def apply_theme(mode):
         background: {theme['background']}; color: {theme['text']}; border-color: {theme['border']};
     }}
     [data-testid="stTable"] thead th {{background: {theme['panel']}; color: {theme['reference']};}}
-    .block-container {{max-width: 1400px; padding-top: 2rem;}}
+    .block-container {{max-width: 1400px; padding-top: 4.5rem;}}
     .adasa-intro {{margin: .25rem 0 1.5rem; color: {theme['reference']};}}
     [data-testid="stPopoverBody"] {{background: {theme['panel']}; color: {theme['text']};}}
     [data-testid="stPopoverBody"] p {{color: {theme['text']};}}
@@ -109,7 +110,7 @@ def apply_theme(mode):
         margin: .5rem 0 1rem; background: {theme['panel']};
     }}
     @media (max-width: 700px) {{
-        .block-container {{padding: 1rem;}}
+        .block-container {{padding: 4.5rem 1rem 1rem;}}
         [data-testid="stMetricValue"] {{font-size: 1.3rem;}}
         [data-baseweb="tab-list"] {{gap: .35rem;}}
     }}
@@ -125,6 +126,25 @@ def join_names(names):
     if len(names) == 1:
         return names[0]
     return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_currencies():
+    return exchange.available_currencies()
+
+
+def choose_currency():
+    try:
+        currencies = get_currencies()
+    except Exception:
+        currencies = DEFAULT_CURRENCIES
+        st.caption("Currency list unavailable. Showing GBP, SAR and USD.")
+    codes = list(dict.fromkeys(["GBP", "SAR", "USD", *sorted(currencies)]))
+    if st.session_state.get("display_currency") not in codes:
+        st.session_state["display_currency"] = "GBP"
+    return st.selectbox("Currency", codes, key="display_currency", persist_state="session",
+                        help="Analysis prices use the exchange rate from each date.",
+                        format_func=lambda code: f"{code} · {currencies.get(code, code)}")
 
 
 def comparison_header(symbols, data, amount, weights=None):

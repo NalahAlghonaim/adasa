@@ -4,7 +4,7 @@ A Python web app for comparing the past performance of stocks and funds.
 
 Choose 2 to 5 US-listed investments, a period and a currency to compare growth, returns and risk.
 
-![Adasa savings calculator](images/46_web_savings_calculator_dark_mode.png)
+![Adasa savings calculator](images/47_web_savings_calculator_section_dark_mode.png)
 
 ## Features
 
@@ -13,7 +13,7 @@ Choose 2 to 5 US-listed investments, a period and a currency to compare growth, 
 - Weighted portfolio measured against one of the chosen investments
 - Monthly contributions, monthly returns and rolling one-year returns
 - Historical currency conversion, including GBP, SAR and USD
-- Savings calculator
+- Savings calculator in its own section
 - CSV downloads, shareable links, and light and dark mode
 
 ## Built with
@@ -55,11 +55,13 @@ python -m streamlit run app.py --server.address localhost
 
 | File | Purpose |
 |---|---|
-| `app.py` | Streamlit page and controls |
+| `app.py` | Sections and the investment analysis page |
+| `calculator.py` | Savings calculator page |
 | `analysis.py` | Returns, risk, portfolio and contribution calculations |
 | `market_data.py` | Tiingo prices |
 | `currency.py` | Exchange rates and conversion |
-| `scenario.py` | Savings calculator |
+| `scenario.py` | Savings calculations |
+| `motion.py` | Page animations |
 | `plotly_charts.py`, `chart_style.py`, `web_ui.py` | Charts, colours and page layout |
 | `main.py` | Earlier Matplotlib desktop version |
 

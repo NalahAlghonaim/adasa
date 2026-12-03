@@ -182,8 +182,9 @@ class BrowserTests(unittest.TestCase):
         self.mock_load.assert_not_called()
 
     def test_savings_calculator(self):
-        app = self.app.run()
-        app.number_input(key="calculator_rate").set_value(0.).run()
+        self.mocks[0].side_effect = MarketDataUnavailable("No key.")
+        app = self.app.run().switch_page("calculator.py").run()
+        app.slider(key="calculator_rate").set_value(0.).run()
         self.assertFalse(app.exception)
         # 1,000 plus 100 a month for 10 years, with no growth.
         self.assertIn("£13,000.00", [item.value for item in app.metric])

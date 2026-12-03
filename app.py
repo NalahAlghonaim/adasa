@@ -4,11 +4,11 @@ from math import isfinite
 import pandas as pd
 import streamlit as st
 from market_data import get_data_provider as get_provider, MarketDataUnavailable
-from currency import DEFAULT_CURRENCIES, available_currencies, exchange_rates, convert_prices, currency_prefix, fx_history_frame
+from currency import exchange_rates, convert_prices, currency_prefix, fx_history_frame
 
 from analysis import contribution_export_frame, contribution_history, INVESTMENTS, analyse_daily_returns, annualised_return, calculate_portfolio, load_comparison, portfolio_allocation, prepare_comparison, rolling_returns
-from web_ui import explain, headline_text, benchmark_summary, join_names, show_table, apply_theme, comparison_header, overview_cards, metric_table, monthly_view, contribution_cards, data_preview
-from scenario import savings_scenario
+from web_ui import choose_currency, explain, headline_text, benchmark_summary, join_names, show_table, apply_theme, comparison_header, overview_cards, metric_table, monthly_view, contribution_cards, data_preview
+from motion import count_up, hero, motion_styles, ticker
 from plotly_charts import build_contribution_chart, build_comparison_chart, build_return_distribution, build_rolling_chart
 
 
@@ -30,11 +30,6 @@ def get_local_prices(symbols, period, start=None, end=None):
         data = load_comparison(symbols, period, provider=get_provider())
     data.attrs["retrieved_at"] = datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
     return data
-
-
-@st.cache_data(ttl=86400, show_spinner=False)
-def get_currencies():
-    return available_currencies()
 
 
 @st.cache_data(ttl=3600, max_entries=100, show_spinner=False)
@@ -59,7 +54,7 @@ def choose_investments(names):
             st.caption("No matches. You can type a ticker into the investments box.")
     options = [f"{symbol} · {label}" for symbol, label in names.items()]
     chosen = st.multiselect("Investments", options, max_selections=5,
-                            accept_new_options=True, key="investments",
+                            accept_new_options=True, key="investments", persist_state="session",
                             placeholder="Choose 2 to 5 investments")
     symbols = [value.split(" · ", 1)[0].strip().upper() for value in chosen if value.strip()]
     if len(symbols) < 2:
@@ -67,19 +62,6 @@ def choose_investments(names):
     for symbol in symbols:
         names.setdefault(symbol, symbol)
     return tuple(symbols)
-
-def choose_currency():
-    try:
-        currencies = get_currencies()
-    except Exception:
-        currencies = DEFAULT_CURRENCIES
-        st.caption("Currency list unavailable. Showing GBP, SAR and USD.")
-    codes = list(dict.fromkeys(["GBP", "SAR", "USD", *sorted(currencies)]))
-    if st.session_state.get("display_currency") not in codes:
-        st.session_state["display_currency"] = "GBP"
-    return st.selectbox("Currency", codes, key="display_currency",
-                        help="Prices are converted with the exchange rate from each date.",
-                        format_func=lambda code: f"{code} · {currencies.get(code, code)}")
 
 
 def read_link(names):
@@ -96,7 +78,8 @@ def read_link(names):
                                        for ticker in tickers]
     period = params.get("period", "1y")
     st.session_state["period"] = period if period in PERIOD_LABELS else "1y"
-    st.session_state["display_currency"] = params.get("currency", "GBP").upper()
+    if "display_currency" not in st.session_state:
+        st.session_state["display_currency"] = params.get("currency", "GBP").upper()
     try:
         amount = float(params.get("amount", "100"))
     except ValueError:
@@ -129,10 +112,15 @@ def equal_weights(symbols):
 
 def choose_weights(symbols):
     weights = {}
+    # Start from equal weights whenever the investments change.
+    if st.session_state.get("weight_symbols") != symbols:
+        st.session_state["weight_symbols"] = symbols
+        for symbol, weight in equal_weights(symbols).items():
+            st.session_state[f"weight_{symbol}"] = weight
     with st.expander("Starting weights"):
-        for symbol, default in equal_weights(symbols).items():
-            weights[symbol] = st.number_input(f"{symbol} (%)", min_value=0, max_value=100,
-                                              value=default, step=5, key=f"weight_{symbol}")
+        for symbol in symbols:
+            weights[symbol] = st.number_input(f"{symbol} (%)", min_value=0, max_value=100, step=5,
+                                              key=f"weight_{symbol}", persist_state="session")
     st.caption(f"Total: {sum(weights.values())}%")
     return weights
 
@@ -148,26 +136,27 @@ def sidebar_controls(names):
         st.subheader("2. Period and money")
         period = st.radio("Period", list(PERIOD_LABELS), horizontal=True,
                           help="Max uses every date the investments share.",
-                          key="period", format_func=PERIOD_LABELS.get)
+                          key="period", format_func=PERIOD_LABELS.get, persist_state="session")
         start = end = None
         if period == "custom":
             start = st.date_input("Start date", min_value=date(1970, 1, 1), max_value=date.today(),
-                                  key="start_date")
+                                  key="start_date", persist_state="session")
             end = st.date_input("End date", min_value=date(1970, 1, 1), max_value=date.today(),
-                                key="end_date")
+                                key="end_date", persist_state="session")
         currency = choose_currency()
         if currency is None:
             st.info("Choose a currency.")
             return None
         amount = st.number_input(f"Starting amount ({currency})", key="starting_amount", min_value=0.01,
+                                 persist_state="session",
                                  step=100.0, format="%.2f")
         st.subheader("3. Portfolio")
-        include_portfolio = st.checkbox("Include a portfolio", key="include_portfolio",
+        include_portfolio = st.checkbox("Include a portfolio", key="include_portfolio", persist_state="session",
                                         help="Splits the starting amount between your investments.")
         weights = choose_weights(symbols) if include_portfolio else equal_weights(symbols)
         benchmark = None
         if include_portfolio:
-            benchmark = st.selectbox("Compare with", symbols, key="benchmark",
+            benchmark = st.selectbox("Compare with", symbols, key="benchmark", persist_state="session",
                                      help="The portfolio is measured against this investment.",
                                      index=symbols.index("SPY") if "SPY" in symbols else 0)
     return {
@@ -241,7 +230,8 @@ def calculate_results(data, choice):
 def show_overview(data, choice, results, mode):
     amount, currency = choice["amount"], choice["currency"]
     chart_view = st.segmented_control("Chart view", ["Value", "Percentage change"],
-                                      default="Value", required=True, key="chart_view")
+                                      default="Value", required=True, key="chart_view",
+                                      persist_state="session")
     fig = build_comparison_chart(results["growth"], results["drawdowns"], amount, mode, currency)
     if chart_view == "Percentage change":
         for trace in fig.data:
@@ -274,7 +264,7 @@ def show_contributions(data, choice, mode):
     amount, currency = choice["amount"], choice["currency"]
     weights = choice["weights"] if choice["portfolio"] else None
     st.subheader("Keep adding each month")
-    monthly = st.number_input(f"Monthly amount ({currency})", key="monthly_amount", min_value=0.0,
+    monthly = st.number_input(f"Monthly amount ({currency})", key="monthly_amount", min_value=0.0, persist_state="session",
                               value=0.0, step=50.0, format="%.2f")
     st.caption("Add a regular monthly amount.")
     try:
@@ -385,37 +375,6 @@ def show_downloads(data, choice, results):
                        f"{filename}_exchange_rates.csv", mime="text/csv", on_click="ignore")
 
 
-def show_calculator(currency, mode):
-    st.subheader("Savings calculator")
-    st.caption("See how savings could grow at a return you choose. This is an example, not a forecast.")
-    left, right = st.columns(2)
-    starting = left.number_input(f"Starting savings ({currency})", min_value=0.0, value=1000.0, step=100.0,
-                                 key="calculator_start")
-    monthly = right.number_input(f"Monthly saving ({currency})", min_value=0.0, value=100.0, step=50.0,
-                                 key="calculator_monthly")
-    years = left.number_input("Years", min_value=1, max_value=60, value=10, key="calculator_years")
-    rate = right.number_input("Yearly return (%)", min_value=-50.0, max_value=50.0, value=5.0, step=0.5,
-                              key="calculator_rate")
-    timing = st.radio("Add money at the", ["End of each month", "Start of each month"], horizontal=True,
-                      key="calculator_timing")
-    try:
-        table = savings_scenario(starting, monthly, int(years), rate / 100, timing.startswith("Start"))
-    except ValueError as error:
-        st.info(str(error))
-        return
-    prefix = currency_prefix(currency)
-    for column, label in zip(st.columns(3), ["Balance", "Paid in", "Growth"]):
-        column.metric(label, f"{prefix}{table[label].iloc[-1]:,.2f}")
-    fig = build_contribution_chart(table[["Balance"]], table["Paid in"], mode, currency)
-    fig.update_xaxes(title_text="Years")
-    st.plotly_chart(fig, theme=None, width="stretch", config={"displaylogo": False}, key="calculator_chart")
-    explain("The yearly return is spread evenly, using the monthly rate that compounds to it over 12 months.",
-            "Real returns change from year to year. Taxes, fees and inflation are not included.")
-    yearly = table.iloc[::12].copy()
-    yearly.index = yearly.index.astype(int)
-    show_table(yearly.style.format(prefix + "{:,.2f}"), height=300)
-
-
 def show_method_notes(data):
     with st.expander("How it works"):
         st.markdown(
@@ -438,14 +397,9 @@ def show_method_notes(data):
             st.caption(f"Prices retrieved {data.attrs['retrieved_at']}")
 
 
-def main():
-    st.set_page_config(page_title="Adasa", layout="wide")
-    # The switch sits at the bottom of the sidebar, but the colours are needed first.
+def analysis_page():
+    hero("Investment analysis", "Compare how real investments performed.")
     mode = "dark" if st.session_state.get("dark_mode") else "light"
-    apply_theme(mode)
-    st.title("Adasa")
-    st.caption("Compare investments")
-
     try:
         get_provider()
     except MarketDataUnavailable as error:
@@ -456,8 +410,6 @@ def main():
     read_link(names)
     choice = sidebar_controls(names)
     refresh_area = st.sidebar.container()
-    st.sidebar.divider()
-    st.sidebar.toggle("Dark mode", key="dark_mode")
     if choice is None:
         return
     write_link(choice)
@@ -477,6 +429,7 @@ def main():
     data, choice = loaded
     results = calculate_results(data, choice)
 
+    ticker(results["symbols"], results["metrics"])
     comparison_header(choice["symbols"], data, choice["amount"],
                       choice["weights"] if choice["portfolio"] else None)
     st.markdown(headline_text(choice["symbols"], results["metrics"]))
@@ -484,20 +437,41 @@ def main():
                    results["annual_returns"])
     if choice["portfolio"]:
         benchmark_summary(results["metrics"], choice["benchmark"])
-    overview, contributions, returns_tab, calculator, details = st.tabs(
-        ["Overview", "Monthly contributions", "Returns and risk", "Savings calculator", "Data and downloads"])
+    overview, contributions, returns_tab, details = st.tabs(
+        ["Overview", "Monthly contributions", "Returns and risk", "Data and downloads"])
     with overview:
         show_overview(data, choice, results, mode)
     with contributions:
         show_contributions(data, choice, mode)
     with returns_tab:
         show_returns(choice, results, mode)
-    with calculator:
-        show_calculator(choice["currency"], mode)
     with details:
         show_downloads(data, choice, results)
     st.divider()
     show_method_notes(data)
+
+
+def main():
+    st.set_page_config(page_title="Adasa", layout="wide")
+    # The switch sits at the bottom of the sidebar, but the colours are needed first.
+    mode = "dark" if st.session_state.get("dark_mode") else "light"
+    apply_theme(mode)
+    motion_styles(mode)
+    sections = [
+        st.Page(analysis_page, title="Investment analysis", icon=":material/monitoring:", default=True),
+        st.Page("calculator.py", title="Savings calculator", icon=":material/savings:"),
+    ]
+    page = st.navigation(sections, position="hidden")
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        st.title("Adasa", width="content")
+        with st.container(horizontal=True, key="sections", width="content", gap="xsmall"):
+            for section in sections:
+                with st.container(key="section_open" if section == page else "section_other", width="content"):
+                    st.page_link(section)
+    page.run()
+    st.sidebar.divider()
+    st.sidebar.toggle("Dark mode", key="dark_mode")
+    count_up()
 
 
 if __name__ == "__main__":
