@@ -18,7 +18,7 @@ Choose 2 to 5 US-listed investments, a period and a currency to compare growth, 
 
 ## Built with
 
-Python 3.12, Streamlit, pandas, Plotly and Matplotlib. Prices come from [Tiingo](https://www.tiingo.com) and exchange rates from [Frankfurter](https://frankfurter.dev).
+Python 3.12, Streamlit, pandas and Plotly. Prices come from [Tiingo](https://www.tiingo.com) and exchange rates from [Frankfurter](https://frankfurter.dev).
 
 ## Run locally
 
@@ -63,7 +63,6 @@ python -m streamlit run app.py --server.address localhost
 | `scenario.py` | Savings calculations |
 | `motion.py` | Page animations |
 | `plotly_charts.py`, `chart_style.py`, `web_ui.py` | Charts, colours and page layout |
-| `main.py` | Earlier Matplotlib desktop version |
 
 ## Tests
 

@@ -13,6 +13,11 @@ def line_dash(index, points):
     return "solid" if points > 800 else DASHES[index % len(DASHES)]
 
 
+def line_colour(theme, index, portfolio=False):
+    """The portfolio uses the text colour so it stands out from the investments."""
+    return theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])]
+
+
 def build_comparison_chart(growth, drawdowns, amount, mode="light", currency="GBP"):
     prefix = currency_prefix(currency)
     theme = CHART_THEMES[mode]
@@ -24,7 +29,7 @@ def build_comparison_chart(growth, drawdowns, amount, mode="light", currency="GB
     for index, symbol in enumerate(growth.columns):
         portfolio = symbol == "Portfolio"
         line = dict(
-            color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
+            color=line_colour(theme, index, portfolio),
             dash="dot" if portfolio else line_dash(index, len(growth)),
             width=3 if portfolio else 2,
         )
@@ -76,7 +81,7 @@ def build_return_distribution(returns, mode="light"):
     theme = CHART_THEMES[mode]
     fig = go.Figure()
     for index, symbol in enumerate(returns.columns):
-        color = theme["text"] if symbol == "Portfolio" else theme["lines"][index % len(theme["lines"])]
+        color = line_colour(theme, index, symbol == "Portfolio")
         fig.add_trace(go.Histogram(
             x=returns[symbol], name=symbol, histnorm="percent", nbinsx=30,
             bingroup="returns", opacity=0.55, marker_color=color,
@@ -103,7 +108,7 @@ def build_contribution_chart(values, invested, mode="light", currency="GBP"):
         portfolio = symbol == "Portfolio"
         fig.add_trace(go.Scatter(
             x=values.index, y=values[symbol], name=symbol, mode="lines",
-            line=dict(color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
+            line=dict(color=line_colour(theme, index, portfolio),
                       dash="dot" if portfolio else line_dash(index, len(values))),
             hovertemplate=prefix + "%{y:,.2f}<extra>%{fullData.name}</extra>",
         ))
@@ -131,7 +136,7 @@ def build_rolling_chart(rolling, mode="light"):
         portfolio = symbol == "Portfolio"
         fig.add_trace(go.Scatter(
             x=rolling.index, y=rolling[symbol], name=symbol, mode="lines",
-            line=dict(color=theme["text"] if portfolio else theme["lines"][index % len(theme["lines"])],
+            line=dict(color=line_colour(theme, index, portfolio),
                       dash="dot" if portfolio else line_dash(index, len(rolling))),
             hovertemplate="%{y:+.2%}<extra>%{fullData.name}</extra>",
         ))
