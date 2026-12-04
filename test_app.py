@@ -189,6 +189,25 @@ class BrowserTests(unittest.TestCase):
         # 1,000 plus 100 a month for 10 years, with no growth.
         self.assertIn("£13,000.00", [item.value for item in app.metric])
 
+    def test_calculator_uses_past_return(self):
+        # 100 to 121 over 731 days is 9.99% a year (10% over two years of 365 days), with no currency change.
+        prices = pd.Series([100., 110., 121.], index=pd.to_datetime(["2024-01-01", "2025-01-01", "2026-01-01"]))
+        prices.attrs["currency"] = "USD"
+        with patch("analysis.load_prices", return_value=prices) as load:
+            app = self.app.run().switch_page("calculator.py").run()
+            app.selectbox(key="display_currency").set_value("USD").run()
+            app.segmented_control(key="calculator_source").set_value("Use a real investment").run()
+            self.assertFalse(app.exception)
+            self.assertEqual(load.call_args.args[0], "SPY")
+        self.assertTrue(any("grew +9.99% a year in USD" in item.value for item in app.caption))
+
+    def test_calculator_falls_back_without_prices(self):
+        with patch("analysis.load_prices", side_effect=MarketDataUnavailable("No key.")):
+            app = self.app.run().switch_page("calculator.py").run()
+            app.segmented_control(key="calculator_source").set_value("Use a real investment").run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.info[0].value, "No key. Using 5% instead.")
+
     def test_headline_text(self):
         metrics = {"SPY": {"period_return": 0.1}, "GLD": {"period_return": -0.05}}
         self.assertEqual(headline_text(["SPY", "GLD"], metrics),

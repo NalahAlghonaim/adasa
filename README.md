@@ -13,7 +13,7 @@ Choose 2 to 5 US-listed investments, a period and a currency to compare growth, 
 - Weighted portfolio measured against one of the chosen investments
 - Monthly contributions, monthly returns and rolling one-year returns
 - Historical currency conversion, including GBP, SAR and USD
-- Savings calculator in its own section
+- Savings calculator in its own section, using a return you choose or an investment's past average
 - CSV downloads, shareable links, and light and dark mode
 
 ## Built with
